@@ -6,30 +6,59 @@ config=/etc/ospulse/agent.json
 unit=ospulse-agent.service
 repo=https://github.com/ogsvnv/ospulse.git
 if [[ "${1:-}" == --help ]]; then
- echo "Usage: ospulse-agent [--install|--update|--configure|--check|--status|--logs|--restart|--uninstall]"
+ echo "Usage: ospulse-agent [--install|--update|--configure|--check|--status|--logs|--restart|--uninstall|--preview-menu]"
  exit 0
 fi
-[[ $EUID -eq 0 ]] || { echo 'Run via sudo bash or sudo ospulse-agent'; exit 1; }
 (( $# <= 1 )) || exit 2
-exec 8</dev/tty
-exec 9>/run/lock/ospulse-agent.lock
-flock -n 9 || { echo 'Another agent management operation is running'; exit 1; }
+preview=false
+[[ "${1:-}" != --preview-menu ]] || preview=true
+if ! $preview; then
+ [[ $EUID -eq 0 ]] || { echo 'Run via sudo bash or sudo ospulse-agent'; exit 1; }
+fi
+
+# Read the script from its original stdin (possibly a pipe), but use one
+# bidirectional controlling terminal for *all* interactive input/output.
+if ! { exec 8<>/dev/tty; } 2>/dev/null; then
+ echo 'Нет интерактивного терминала. Запустите установщик в терминале или через ssh -t.' >&2
+ exit 1
+fi
+tty_state=$(stty -g <&8) || exit 1
+restore_terminal(){ stty "$tty_state" <&8 2>/dev/null || true; }
+trap restore_terminal EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
 dialog=false
-if command -v whiptail >/dev/null && [[ -n "${TERM:-}" && "$TERM" != dumb ]]; then dialog=true; fi
+detect_dialog(){
+ dialog=false
+ if [[ "${OSPULSE_AGENT_TEXT:-0}" != 1 && -n "${TERM:-}" && "$TERM" != dumb ]] &&
+    command -v whiptail >/dev/null && TERM="$TERM" tput cols >/dev/null 2>&1; then
+  dialog=true
+ fi
+}
+# Explicit output fd: whiptail writes its selected value to fd 3,
+# while stdin, stdout and stderr all point to the actual terminal.
+dialog_run(){ whiptail --output-fd 3 "$@" 3>&1 <&8 >&8 2>&8; }
+detect_dialog
+if ! $preview; then
+ exec 9>/run/lock/ospulse-agent.lock
+ flock -n 9 || { echo 'Another agent management operation is running'; exit 1; }
+fi
 ask(){
  local prompt=$1 default=$2 value
- if $dialog; then whiptail --title 'OSPulse Agent' --inputbox "$prompt" 10 72 "$default" 3>&1 1>/dev/tty 2>&3 <&8
- else read -r -p "$prompt [$default]: " value <&8 || return 1; printf '%s' "${value:-$default}"; fi
+ if $dialog; then dialog_run --title 'OSPulse Agent' --inputbox "$prompt" 10 72 "$default"
+ else printf '%s' "$prompt [$default]: " >&8; read -r value <&8 || return 1; printf '%s' "${value:-$default}"; fi
 }
 secret(){
  local value
- if $dialog; then whiptail --title 'OSPulse Agent' --passwordbox "$1" 10 72 3>&1 1>/dev/tty 2>&3 <&8
- else read -r -s -p "$1: " value <&8 || return 1; echo >&2; printf '%s' "$value"; fi
+ if $dialog; then dialog_run --title 'OSPulse Agent' --passwordbox "$1" 10 72
+ else printf '%s' "$1: " >&8; read -r -s value <&8 || return 1; printf '\n' >&8; printf '%s' "$value"; fi
 }
 confirm(){
  local answer
- if $dialog; then whiptail --title 'OSPulse Agent' --yesno "$1" 10 72 </dev/tty >/dev/tty
- else read -r -p "$1 [y/N]: " answer <&8; [[ "$answer" == y || "$answer" == Y ]]; fi
+ if $dialog; then dialog_run --title 'OSPulse Agent' --yesno "$1" 10 72
+ else printf '%s' "$1 [y/N]: " >&8; read -r answer <&8; [[ "$answer" == y || "$answer" == Y ]]; fi
 }
 configure(){
  local url interval token default_url default_interval
@@ -115,20 +144,31 @@ action(){
  *) return 2 ;;
  esac
 }
+choose_menu(){
+ if $dialog; then
+  dialog_run --title 'OSPulse Agent Installer' --menu "Узел: $(hostname)" 22 76 10 1 'Установить агент' 2 'Обновить агент' 3 'Изменить конфигурацию' 4 'Проверить подключение' 5 'Статус агента' 6 'Просмотр журнала' 7 'Перезапустить агент' 8 'Удалить агент' 9 'Модули мониторинга' 0 'Выход'
+ else
+  printf '%s\n' '1 Установка | 2 Обновление | 3 Настройки | 4 Диагностика' '5 Статус | 6 Журнал | 7 Перезапуск | 8 Удаление | 9 Модули | 0 Выход' >&8
+  printf 'Выбор: ' >&8
+  local choice
+  read -r choice <&8 || return 1
+  printf '%s' "$choice"
+ fi
+}
+# Non-mutating preview is useful for terminal diagnostics and PTY tests.
+if $preview; then
+ choice=$(choose_menu) || { echo 'MENU_CANCELLED'; exit 0; }
+ printf 'MENU_SELECTION=%s\n' "$choice"
+ exit 0
+fi
 if [[ $# -gt 0 ]]; then action "$1"; exit; fi
-if ! $dialog; then
+if ! $dialog && [[ "${OSPULSE_AGENT_TEXT:-0}" != 1 && "${TERM:-dumb}" != dumb ]] && ! command -v whiptail >/dev/null; then
  if confirm 'Установить whiptail для диалогового меню?'; then
-  apt-get update; apt-get install -y whiptail
-  if [[ -n "${TERM:-}" && "$TERM" != dumb ]]; then dialog=true; fi
+  if apt-get update && apt-get install -y whiptail; then detect_dialog; fi
  fi
 fi
 while true; do
- if $dialog; then
-  choice=$(whiptail --title 'OSPulse Agent Installer' --menu "Узел: $(hostname)" 22 76 10 1 'Установить агент' 2 'Обновить агент' 3 'Изменить конфигурацию' 4 'Проверить подключение' 5 'Статус агента' 6 'Просмотр журнала' 7 'Перезапустить агент' 8 'Удалить агент' 9 'Модули мониторинга' 0 'Выход' 3>&1 1>/dev/tty 2>&3 <&8) || exit 0
- else
-  printf '%s\n' '1 Установка | 2 Обновление | 3 Настройки | 4 Диагностика' '5 Статус | 6 Журнал | 7 Перезапуск | 8 Удаление | 9 Модули | 0 Выход'
-  read -r -p 'Выбор: ' choice <&8 || exit 0
- fi
+ choice=$(choose_menu) || exit 0
  case "$choice" in
   1) cmd=--install;; 2) cmd=--update;; 3) cmd=--configure;; 4) cmd=--check;; 5) cmd=--status;; 6) cmd=--logs;; 7) cmd=--restart;; 8) cmd=--uninstall;; 9) cmd=--modules;; 0) exit 0;; *) continue;;
  esac
@@ -139,5 +179,6 @@ while true; do
  set -e
  if ((status != 0)); then echo "Операция завершилась с кодом $status"; fi
  if [[ "$cmd" == --uninstall && ! -e "$config" ]]; then exit 0; fi
- read -r -p 'Enter — вернуться в меню' unused <&8 || exit 0
+ printf 'Enter — вернуться в меню' >&8
+ read -r unused <&8 || exit 0
 done
