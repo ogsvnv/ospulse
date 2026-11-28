@@ -1,0 +1,144 @@
+import hashlib
+from datetime import timedelta
+from unittest.mock import patch
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+from .models import Host, Problem, Notification, AlertSettings
+from .alerts import scan_problems
+from .alert_rules import SPECS, defaults, validate_rules, observations, classify
+from .telegram_delivery import encrypt, decrypt, deliver_once, claim, validate_proxy
+
+
+class AlertsTests(TestCase):
+    def setUp(self):
+        self.now=timezone.now()
+        self.host=Host.objects.create(name='wob',token_hash=hashlib.sha256(b'test').hexdigest(),
+            last_seen=self.now,latest={'cpu':95,'ram':20,'swap':0,'disk':30,'rx':0,'tx':0,'uptime':1000,'load':0})
+        self.recipient={'chat_id':'12345','thread_id':None,'hosts':[],'rules':[],'severity':'info','opened':True,'resolved':True,'enabled':True}
+        self.cfg=AlertSettings.objects.create(pk=1,enabled=True,token_encrypted=encrypt('123456:example-token-abcdefghijklmnop'),recipients=[self.recipient])
+        self.admin=get_user_model().objects.create_superuser('admin',password='testpassword')
+        self.client.force_login(self.admin)
+
+    def sample(self,seconds,**values):
+        self.host.last_seen=self.now+timedelta(seconds=seconds)
+        self.host.latest={**self.host.latest,**values}
+        self.host.save(update_fields=['last_seen','latest'])
+        scan_problems(self.host.last_seen)
+
+    def test_threshold_duration_hysteresis_and_recovery(self):
+        self.sample(0)
+        self.assertEqual(Problem.objects.get(rule='cpu').state,'pending')
+        self.sample(30)
+        self.assertFalse(Notification.objects.exists())
+        self.sample(60)
+        p=Problem.objects.get(rule='cpu')
+        self.assertEqual(p.state,'active')
+        self.assertEqual(Notification.objects.filter(problem=p,kind='opened').count(),1)
+        self.sample(65,cpu=85)
+        self.sample(70,cpu=90)
+        self.assertEqual(Notification.objects.filter(problem=p).count(),1)
+        self.sample(75,cpu=80)
+        p.refresh_from_db()
+        self.assertEqual(p.state,'resolved')
+        self.assertEqual(Notification.objects.filter(problem=p,kind='resolved').count(),1)
+        self.sample(80,cpu=80)
+        self.assertEqual(Problem.objects.filter(rule='cpu').count(),1)
+
+    def test_offline_waiting_and_recovery(self):
+        self.host.latest['cpu']=1
+        self.host.save()
+        Host.objects.create(name='waiting',token_hash='waiting')
+        scan_problems(self.now)
+        self.assertFalse(Problem.objects.exists())
+        scan_problems(self.now+timedelta(seconds=31))
+        scan_problems(self.now+timedelta(seconds=40))
+        self.assertEqual(Problem.objects.filter(rule='offline',state='active').count(),1)
+        self.assertEqual(Notification.objects.filter(kind='opened').count(),1)
+        self.sample(45)
+        self.assertEqual(Problem.objects.get(rule='offline').state,'resolved')
+        self.assertEqual(Notification.objects.filter(kind='resolved').count(),1)
+
+    def test_missing_does_not_resolve_and_pending_reset(self):
+        self.sample(0)
+        self.sample(60)
+        self.sample(65,cpu=None)
+        self.assertEqual(Problem.objects.get(rule='cpu').state,'active')
+        self.sample(70,cpu=0)
+        self.assertEqual(Problem.objects.get(rule='cpu').state,'resolved')
+
+    def test_host_override_and_target_selection(self):
+        self.cfg.host_rules={str(self.host.pk):{'cpu':{'enabled':False},'interface_down':{**defaults()['interface_down'],'enabled':True,'targets':['eth0'],'duration':0}}}
+        self.cfg.save()
+        self.sample(0,interfaces=[{'name':'eth0','up':False},{'name':'eth1','up':False}])
+        self.assertEqual(list(Problem.objects.values_list('rule','target')), [('interface_down','eth0')])
+
+    def test_all_current_rule_observations(self):
+        self.host.inventory={'logical_cores':4}
+        self.host.latest.update(disks=[{'mount':'/data','percent':95,'free':2**30}],interfaces=[
+            {'name':'eth0','up':False,'rx':12500000,'tx':10,'errors_in':101,'errors_out':102}],
+            modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6}]},
+                     'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]}})
+        rows=list(observations(self.host,self.now))
+        self.assertEqual({row[0] for row in rows},set(SPECS))
+        self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
+        for key,rule in defaults().items():
+            self.assertEqual(classify(key,rule,rule['threshold']),'bad')
+            self.assertEqual(classify(key,rule,rule['recovery']),'good')
+            self.assertIsNone(classify(key,rule,None))
+        self.assertEqual(len(validate_rules(defaults())),len(SPECS))
+
+    def test_disabled_rules_cancel_without_false_recovery(self):
+        self.sample(0);self.sample(60)
+        self.cfg.rules={'cpu':{'enabled':False}}
+        self.cfg.save()
+        self.sample(65)
+        self.assertEqual(Problem.objects.get(rule='cpu').state,'cancelled')
+        self.assertFalse(Notification.objects.filter(kind='resolved').exists())
+
+    @patch('monitor.telegram_delivery.send',return_value=('sent','',0))
+    def test_delivery_order_and_encrypted_settings(self,send):
+        self.sample(0);self.sample(60);self.sample(65,cpu=0)
+        self.assertEqual(decrypt(self.cfg.token_encrypted),'123456:example-token-abcdefghijklmnop')
+        self.assertTrue(deliver_once(self.now+timedelta(seconds=70)))
+        self.assertEqual(Notification.objects.get(kind='opened').state,'sent')
+        self.assertTrue(deliver_once(self.now+timedelta(seconds=80)))
+        self.assertEqual(Notification.objects.get(kind='resolved').state,'sent')
+        self.assertEqual(send.call_count,2)
+
+    @patch('monitor.telegram_delivery.send',return_value=('retry','Telegram HTTP 429',60))
+    def test_retry_429_and_lease(self,send):
+        self.sample(0);self.sample(60)
+        self.assertTrue(deliver_once(self.now+timedelta(seconds=65)))
+        n=Notification.objects.get()
+        self.assertEqual(n.state,'retry')
+        self.assertEqual(n.attempts,1)
+        self.assertIsNone(claim(timezone.now()))
+        self.assertIsNotNone(claim(n.next_attempt+timedelta(seconds=1)))
+        self.assertIsNone(claim(n.next_attempt+timedelta(seconds=2)))
+
+    def test_recovery_only(self):
+        self.cfg.recipients=[{**self.recipient,'opened':False}]
+        self.cfg.save()
+        self.sample(0);self.sample(60);self.sample(65,cpu=0)
+        self.assertEqual(Notification.objects.get(kind='opened').state,'skipped')
+        item=claim(self.now+timedelta(seconds=70))
+        self.assertEqual(item[0].kind,'resolved')
+
+    def test_api_security_and_validation(self):
+        response=self.client.get('/api/alerts/config/')
+        self.assertEqual(response.status_code,200)
+        self.assertTrue(response.json()['has_token'])
+        self.assertNotIn('token_encrypted',response.json())
+        self.assertNotIn('example-token',response.content.decode())
+        response=self.client.put('/api/alerts/config/',{'rules':{'cpu':{'threshold':10,'recovery':20}}},content_type='application/json')
+        self.assertEqual(response.status_code,400)
+        self.client.force_login(get_user_model().objects.create_user('staff',is_staff=True))
+        self.assertEqual(self.client.get('/api/alerts/config/').status_code,403)
+        self.assertEqual(self.client.get('/api/alerts/problems/').status_code,200)
+        self.assertEqual(self.client.get('/api/alerts/notifications/').status_code,403)
+
+    def test_proxy_validation(self):
+        self.assertEqual(validate_proxy('socks5h://user:pass@localhost:1080'),'socks5h://user:pass@localhost:1080')
+        for proxy in ('http://localhost:80','socks5://host','socks5://host:123/path'):
+            with self.assertRaises(ValueError):validate_proxy(proxy)
