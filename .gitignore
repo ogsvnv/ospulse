@@ -5,3 +5,6 @@ node_modules/
 .svelte-kit/
 frontend/build/
 .venv/
+compose.local-release.yaml
+.compose.local-release.tmp
+.deploy.lock
