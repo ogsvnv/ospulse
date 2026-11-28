@@ -1,0 +1,13 @@
+from django.db import models
+class Host(models.Model):
+    name=models.CharField(max_length=128,unique=True)
+    token_hash=models.CharField(max_length=64,unique=True,editable=False)
+    last_seen=models.DateTimeField(null=True,blank=True)
+    latest=models.JSONField(default=dict,blank=True)
+    def __str__(self): return self.name
+class Sample(models.Model):
+    host=models.ForeignKey(Host,on_delete=models.CASCADE)
+    timestamp=models.DateTimeField(auto_now_add=True,db_index=True)
+    metrics=models.JSONField()
+    class Meta:
+        indexes=[models.Index(fields=['host','-timestamp'])]

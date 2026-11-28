@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ospulse
+      POSTGRES_USER: ospulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U ospulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    build: ./backend
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes: [static:/app/static]
+    restart: unless-stopped
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:${OSPULSE_PORT:-8080}:80"]
+    depends_on: [backend]
+    volumes: [static:/static:ro]
+    restart: unless-stopped
+volumes:
+  db:
+  static:

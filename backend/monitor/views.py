@@ -1,0 +1,38 @@
+import hashlib,math
+from datetime import timedelta
+from django.utils import timezone
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from rest_framework.decorators import api_view,permission_classes,authentication_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from .models import Host,Sample
+def summary(h):
+    return {'id':h.pk,'name':h.name,'last_seen':h.last_seen,'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest}
+@api_view(['GET'])
+def hosts(request): return Response([summary(h) for h in Host.objects.order_by('name')])
+@api_view(['GET'])
+def detail(request,pk):
+    h=get_object_or_404(Host,pk=pk)
+    rows=Sample.objects.filter(host=h).order_by('-timestamp')[:120]
+    return Response({**summary(h),'history':[{'time':s.timestamp,**s.metrics} for s in reversed(list(rows))]})
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def ingest(request):
+    auth=request.headers.get('Authorization','')
+    if not auth.startswith('Bearer ') or len(auth)>256: return Response(status=401)
+    h=Host.objects.filter(token_hash=hashlib.sha256(auth[7:].encode()).hexdigest()).first()
+    if not h: return Response(status=401)
+    d=request.data
+    if not isinstance(d,dict): return Response(status=400)
+    metrics={}
+    for k in ('cpu','ram','swap','disk','rx','tx','uptime','load'):
+        v=d.get(k)
+        if type(v) not in (int,float) or not math.isfinite(v) or v<0 or (k in ('cpu','ram','swap','disk') and v>100): return Response({'error':k},status=400)
+        metrics[k]=v
+    metrics['os']=str(d.get('os',''))[:128]
+    with transaction.atomic():
+        Host.objects.filter(pk=h.pk).update(latest=metrics,last_seen=timezone.now())
+        Sample.objects.create(host=h,metrics=metrics)
+    return Response({'ok':True})

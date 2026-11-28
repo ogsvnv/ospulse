@@ -1,0 +1,29 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt -r agent/requirements.txt
+      - run: python backend/manage.py test monitor
+        env:
+          DJANGO_SECRET_KEY: ci-only-secret
+          SECURE_COOKIES: '0'
+      - run: python -m compileall -q agent backend
+      - run: bash -n install-agent.sh && bash -n install-server.sh
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: npm run build
