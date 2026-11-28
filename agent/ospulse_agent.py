@@ -1,4 +1,5 @@
 import argparse
+import http.client
 import json
 import os
 import platform
@@ -9,13 +10,19 @@ from urllib.parse import urlsplit
 from pathlib import Path
 import psutil
 
+VERSION = "0.1.1"
+
 
 def validate_config(config):
+    if not isinstance(config, dict):
+        raise ValueError("Invalid configuration")
     url = config.get("url", "")
+    if not isinstance(url, str):
+        raise ValueError("Invalid URL")
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
         raise ValueError("Expected HTTPS server origin")
-    if any(c.isspace() for c in url):
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
         raise ValueError("Invalid URL")
     token = config.get("token", "")
     if not isinstance(token, str) or not 1 <= len(token) <= 249 or not token.isascii() or any(c.isspace() or ord(c) < 33 for c in token):
@@ -55,20 +62,26 @@ def collect(old, started):
 def run(check=False):
     config = validate_config(json.loads(Path(os.getenv("OSPULSE_CONFIG", "/etc/ospulse/agent.json")).read_text()))
     old, started = psutil.net_io_counters(), time.monotonic()
+    failed = False
     psutil.cpu_percent()
     while True:
         time.sleep(1 if check else config["interval"])
         metrics, old, started = collect(old, started)
         try:
             upload(config, metrics)
+            if failed:
+                print("Upload recovered", flush=True)
+                failed = False
             if check:
                 print("HTTPS and host token: OK (sample submitted)")
                 return 0
         except urllib.error.HTTPError as exc:
+            failed = True
             print("Upload failed: HTTP", exc.code, flush=True)
             if check:
                 return 1
-        except (OSError, ValueError, AttributeError) as exc:
+        except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
+            failed = True
             print("Upload failed:", type(exc).__name__, flush=True)
             if check:
                 return 1
@@ -76,6 +89,7 @@ def run(check=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--version", action="version", version=f"OSPulse Agent {VERSION}")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:
