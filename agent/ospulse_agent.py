@@ -40,7 +40,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def upload(config, metrics):
-    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps({**metrics, 'agent_version': VERSION}).encode(),
+    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps({**metrics, 'agent_version': VERSION},ensure_ascii=False).encode(),
                                  {"Authorization": "Bearer " + config["token"], "Content-Type": "application/json"})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
         if response.status != 200 or json.load(response).get("ok") is not True:
@@ -115,7 +115,7 @@ def collect(old, started):
     now = time.monotonic()
     previous, previous_interfaces = old
     net = psutil.net_io_counters()
-    interfaces = psutil.net_io_counters(pernic=True)
+    interfaces = psutil.net_io_counters(pernic=True,nowrap=False)
     elapsed = max(now - started, 0.001)
     metrics = dict(cpu=psutil.cpu_percent(), ram=psutil.virtual_memory().percent,
                    swap=psutil.swap_memory().percent, disk=psutil.disk_usage("/").percent,
@@ -123,7 +123,10 @@ def collect(old, started):
                    tx=max(0, net.bytes_sent-previous.bytes_sent)/elapsed,
                    uptime=max(0, time.time()-psutil.boot_time()),
                    load=os.getloadavg()[0], os=platform.platform())
-    metrics['inventory']=inventory(int(now//300))
+    try:
+        metrics['inventory']=inventory(int(now//300))
+    except (OSError,ValueError,psutil.Error):
+        pass
     metrics['disks']=disk_metrics()
     metrics['interfaces']=interface_metrics(previous_interfaces,interfaces,elapsed)
     return metrics, (net,interfaces), now
@@ -131,7 +134,7 @@ def collect(old, started):
 
 def run(check=False):
     config = validate_config(json.loads(Path(os.getenv("OSPULSE_CONFIG", "/etc/ospulse/agent.json")).read_text()))
-    old, started = (psutil.net_io_counters(),psutil.net_io_counters(pernic=True)), time.monotonic()
+    old, started = (psutil.net_io_counters(),psutil.net_io_counters(pernic=True,nowrap=False)), time.monotonic()
     failed = False
     psutil.cpu_percent()
     while True:
