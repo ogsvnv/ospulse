@@ -8,6 +8,7 @@ import urllib.request
 import urllib.error
 from urllib.parse import urlsplit
 from pathlib import Path
+from functools import lru_cache
 import psutil
 
 VERSION = "0.1.1"
@@ -46,22 +47,82 @@ def upload(config, metrics):
             raise ValueError("Unexpected server response")
 
 
+@lru_cache(maxsize=1)
+def inventory(_five_minute_slot):
+    try:
+        os_info=platform.freedesktop_os_release()
+    except OSError:
+        os_info={}
+    model=platform.processor()
+    try:
+        for line in Path('/proc/cpuinfo').read_text().splitlines():
+            if line.startswith('model name') and ':' in line:
+                model=line.split(':',1)[1].strip()
+                break
+    except OSError:
+        pass
+    return dict(cpu_model=model[:256],physical_cores=psutil.cpu_count(logical=False),
+                logical_cores=psutil.cpu_count(),ram_total=psutil.virtual_memory().total,
+                swap_total=psutil.swap_memory().total,
+                distribution=os_info.get('PRETTY_NAME',platform.system())[:256],
+                kernel=platform.release()[:256],architecture=platform.machine()[:256])
+
+
+def disk_metrics():
+    rows=[]
+    seen=set()
+    for part in psutil.disk_partitions(all=False):
+        if part.fstype in ('tmpfs','devtmpfs','overlay','squashfs','proc','sysfs','cgroup','cgroup2','nfs','nfs4','cifs','smb3','fuse.sshfs'):
+            continue
+        try:
+            device=os.stat(part.mountpoint).st_dev
+            if device in seen:
+                continue
+            usage=psutil.disk_usage(part.mountpoint)
+        except (OSError,ValueError):
+            continue
+        seen.add(device)
+        rows.append(dict(device=part.device[:256],mount=part.mountpoint[:256],fstype=part.fstype[:256],
+                         total=usage.total,used=usage.used,free=usage.free,percent=usage.percent))
+        if len(rows)>=64:
+            break
+    return rows
+
+
+def interface_metrics(previous,current,elapsed):
+    states=psutil.net_if_stats()
+    rows=[]
+    for name,counters in sorted(current.items())[:128]:
+        old=previous.get(name)
+        def rate(key):
+            return max(0,getattr(counters,key)-getattr(old,key))/elapsed if old else None
+        rows.append(dict(name=name[:256],up=states[name].isup if name in states else None,
+                         rx=rate('bytes_recv'),tx=rate('bytes_sent'),
+                         errors_in=counters.errin,errors_out=counters.errout))
+    return rows
+
+
 def collect(old, started):
     now = time.monotonic()
+    previous, previous_interfaces = old
     net = psutil.net_io_counters()
+    interfaces = psutil.net_io_counters(pernic=True)
     elapsed = max(now - started, 0.001)
     metrics = dict(cpu=psutil.cpu_percent(), ram=psutil.virtual_memory().percent,
                    swap=psutil.swap_memory().percent, disk=psutil.disk_usage("/").percent,
-                   rx=max(0, net.bytes_recv-old.bytes_recv)/elapsed,
-                   tx=max(0, net.bytes_sent-old.bytes_sent)/elapsed,
+                   rx=max(0, net.bytes_recv-previous.bytes_recv)/elapsed,
+                   tx=max(0, net.bytes_sent-previous.bytes_sent)/elapsed,
                    uptime=max(0, time.time()-psutil.boot_time()),
                    load=os.getloadavg()[0], os=platform.platform())
-    return metrics, net, now
+    metrics['inventory']=inventory(int(now//300))
+    metrics['disks']=disk_metrics()
+    metrics['interfaces']=interface_metrics(previous_interfaces,interfaces,elapsed)
+    return metrics, (net,interfaces), now
 
 
 def run(check=False):
     config = validate_config(json.loads(Path(os.getenv("OSPULSE_CONFIG", "/etc/ospulse/agent.json")).read_text()))
-    old, started = psutil.net_io_counters(), time.monotonic()
+    old, started = (psutil.net_io_counters(),psutil.net_io_counters(pernic=True)), time.monotonic()
     failed = False
     psutil.cpu_percent()
     while True:
