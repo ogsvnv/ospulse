@@ -107,6 +107,38 @@ finally:
     if os.path.exists(tmp): os.unlink(tmp)
 '
 }
+configure_modules(){
+ local docker=false units old_units
+ old_units=$( "$app/venv/bin/python" -c 'from pathlib import Path; import sys; sys.path.insert(0,"/opt/ospulse-agent"); from monitor_modules import configuration; print(" ".join(configuration()[1]))' 2>/dev/null || true )
+ if confirm 'Включить мониторинг Docker? Для сбора потребуется отдельно включить локальный root-таймер.'; then docker=true; fi
+ units=$(ask 'Службы systemd через пробел (пусто — отключить)' "$old_units") || return 1
+ # Use explicit "-" to clear an existing list in text mode.
+ [[ "$units" != "-" ]] || units=''
+ "$app/venv/bin/python" - "$docker" "$units" <<'PYMODULE'
+import json,sys,os,tempfile,grp
+from pathlib import Path
+sys.path.insert(0,"/opt/ospulse-agent")
+from monitor_modules import UNIT,MAX_SERVICES
+units=list(dict.fromkeys(sys.argv[2].split()))
+if len(units)>MAX_SERVICES or any(not UNIT.fullmatch(u) for u in units):
+    raise SystemExit("Некорректный список служб (до 16 имён *.service)")
+path=Path("/etc/ospulse/modules.json")
+fd,tmp=tempfile.mkstemp(dir=path.parent)
+try:
+    with os.fdopen(fd,"w") as f: json.dump({"docker":sys.argv[1]=="true","systemd":units},f); f.write("\\n")
+    os.chown(tmp,0,grp.getgrnam("ospulse").gr_gid)
+    os.chmod(tmp,0o640)
+    os.replace(tmp,path)
+finally:
+    if os.path.exists(tmp): os.unlink(tmp)
+PYMODULE
+ if [[ "$docker" == true ]]; then
+  echo 'Для активации Docker выполните отдельно: sudo systemctl enable --now ospulse-docker-snapshot.timer'
+ else
+  echo 'Если root-таймер ранее включался: sudo systemctl disable --now ospulse-docker-snapshot.timer'
+ fi
+ echo 'Настройки модулей применяются автоматически.'
+}
 installed(){ [[ -f "$config" && -x "$app/venv/bin/python" ]]; }
 install_agent(){
  local mode=$1 tmp
@@ -124,6 +156,9 @@ install_agent(){
  python3 -m venv "$app/venv"
  "$app/venv/bin/pip" install -r "$tmp/src/agent/requirements.txt"
  install -m 644 "$tmp/src/agent/ospulse_agent.py" "$app/ospulse_agent.py"
+ install -m 644 "$tmp/src/agent/monitor_modules.py" "$tmp/src/agent/docker_snapshot.py" "$app/"
+ install -m 644 "$tmp/src/agent/ospulse-docker-snapshot.service" "$tmp/src/agent/ospulse-docker-snapshot.timer" /etc/systemd/system/
+ # Do not enable the privileged collector automatically. Operator opt-in only.
  install -m 755 "$tmp/src/install-agent.sh" /usr/local/bin/ospulse-agent
  if [[ "$mode" == install ]]; then configure || exit 1; fi
  install -m 644 "$tmp/src/agent/ospulse-agent.service" "/etc/systemd/system/$unit"
@@ -138,10 +173,15 @@ uninstall(){
  confirm 'Удалить агент, сервис и конфигурацию с этого компьютера?' || return 0
  if [[ -f "/etc/systemd/system/$unit" ]]; then
   systemctl disable --now "$unit"
+  if [[ -f /etc/systemd/system/ospulse-docker-snapshot.timer ]]; then
+   systemctl disable --now ospulse-docker-snapshot.timer
+   systemctl stop ospulse-docker-snapshot.service
+   rm -f /etc/systemd/system/ospulse-docker-snapshot.timer /etc/systemd/system/ospulse-docker-snapshot.service
+  fi
   rm -f "/etc/systemd/system/$unit"
   systemctl daemon-reload
  fi
- rm -f "$config" /usr/local/bin/ospulse-agent
+ rm -f "$config" /etc/ospulse/modules.json /usr/local/bin/ospulse-agent
  rm -rf -- "$app"
  rmdir /etc/ospulse 2>/dev/null || true
  echo 'Агент удалён; история на сервере и системный пользователь сохранены.'
@@ -156,7 +196,7 @@ action(){
  --logs) journalctl -u "$unit" -n 100 --no-pager ;;
  --restart) systemctl restart "$unit" ;;
  --uninstall) uninstall ;;
- --modules) printf '%s\n' 'Активны: CPU, RAM, Swap, корневой диск, сеть, Uptime, Load Average.' 'Планируются: температура, SMART, Docker, systemd, SSH, обновления, удалённое управление.' ;;
+ --modules) installed && configure_modules ;;
  *) return 2 ;;
  esac
 }
