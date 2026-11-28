@@ -28,10 +28,10 @@ SPECS = {
     'systemd_failed': ('Служба systemd в состоянии failed', '', 1, 0, 30, True, 'critical', 'high'),
     'systemd_inactive': ('Служба systemd не активна', '', 1, 0, 30, False, 'warning', 'high'),
     'systemd_restarts': ('Перезапуски systemd (счётчик)', '', 5, 0, 30, False, 'warning', 'high'),
-    'module_unavailable': ('Модуль мониторинга недоступен', '', 1, 0, 120, True, 'warning', 'high'),
+    'module_unavailable': ('Модуль мониторинга недоступен', '', 1, 0, 120, False, 'warning', 'high'),
 }
 BINARY = {'offline', 'interface_down', 'docker_stopped', 'docker_health', 'systemd_failed', 'systemd_inactive', 'module_unavailable'}
-TARGET_REQUIRED = {'interface_down','docker_stopped','systemd_inactive'}
+TARGET_REQUIRED = {'interface_down','docker_stopped','systemd_inactive','module_unavailable'}
 
 
 def defaults():
@@ -116,6 +116,9 @@ def observations(host, now):
         if status in ('ok','error','unavailable'):
             yield 'module_unavailable',module,int(status!='ok'),at
         if status!='ok':
+            continue
+        collected=data.get('collected_at')
+        if not number(collected) or abs(now.timestamp()-collected)>180:
             continue
         for row in data.get('rows',[]):
             target=row.get('name')
