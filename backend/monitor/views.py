@@ -9,9 +9,10 @@ from rest_framework.response import Response
 from .models import Host,Sample,AvailabilityEvent
 from .history import history, PERIODS
 from .availability import observe_ingest
+from .extended import extended
 from .versions import valid_agent_version
 def summary(h):
-    return {'id':h.pk,'name':h.name,'agent_version':h.agent_version,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest}
+    return {'id':h.pk,'name':h.name,'agent_version':h.agent_version,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest,'inventory':h.inventory}
 @api_view(['GET'])
 def hosts(request): return Response([summary(h) for h in Host.objects.order_by('name')])
 @api_view(['GET'])
@@ -51,7 +52,13 @@ def ingest(request):
         if type(v) not in (int,float) or v<0 or v>1e18 or not math.isfinite(v) or (k in ('cpu','ram','swap','disk') and v>100): return Response({'error':k},status=400)
         metrics[k]=v
     metrics['os']=str(d.get('os',''))[:128]
-    updates={'latest':metrics,'last_seen':timezone.now()}
+    try:
+        extra=extended(d)
+    except ValueError:
+        return Response({'error':'extended_metrics'},status=400)
+    updates={'latest':{**metrics,**{k:v for k,v in extra.items() if k!='inventory'}},'last_seen':timezone.now()}
+    if 'inventory' in extra:
+        updates['inventory']=extra['inventory']
     if 'agent_version' in d:
         updates['agent_version']=d['agent_version']
     with transaction.atomic():
