@@ -13,6 +13,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import LoginAttempt
+from config.version import VERSION
 
 WINDOW = timedelta(minutes=5)
 ACCOUNT_LIMIT = 5
@@ -33,7 +34,7 @@ def session_data(request):
     return {'authenticated': bool(allowed(user)),
             'username': user.get_username() if allowed(user) else None,
             'can_manage_tokens': bool(allowed(user) and user.is_superuser),
-            'csrf_token': get_token(request)}
+            'csrf_token': get_token(request), 'version': VERSION}
 
 
 def client_ip(request):
