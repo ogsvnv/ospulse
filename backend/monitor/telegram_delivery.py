@@ -133,4 +133,4 @@ def deliver_once(now=None):
 
 def cleanup(now=None):
     now=now or timezone.now()
-    Notification.objects.filter(state__in=['sent','failed','skipped'],created_at__lt=now-timedelta(days=30)).delete()
+    Notification.objects.filter(state__in=['sent','failed','skipped'],created_at__lt=now-timedelta(days=30)).exclude(problem__state__in=['pending','active']).delete()
