@@ -36,3 +36,57 @@ class AvailabilityEvent(models.Model):
     online = models.BooleanField()
     class Meta:
         indexes = [models.Index(fields=['host','-timestamp'],name='monitor_event_host_time_idx')]
+
+class AlertSettings(models.Model):
+    # Singleton; defaults are supplied by the rule engine.
+    enabled = models.BooleanField(default=False)
+    token_encrypted = models.TextField(blank=True, default='')
+    proxy_encrypted = models.TextField(blank=True, default='')
+    public_url = models.URLField(max_length=512, blank=True, default='')
+    recipients = models.JSONField(default=list, blank=True)
+    rules = models.JSONField(default=dict, blank=True)
+    host_rules = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class Problem(models.Model):
+    host = models.ForeignKey(Host, on_delete=models.CASCADE)
+    key = models.CharField(max_length=64)
+    rule = models.CharField(max_length=64)
+    target = models.CharField(max_length=256, blank=True, default='')
+    title = models.CharField(max_length=256)
+    severity = models.CharField(max_length=16)
+    state = models.CharField(max_length=16, default='pending', db_index=True)
+    since = models.DateTimeField()
+    opened_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    last_observed = models.DateTimeField()
+    value = models.JSONField(null=True)
+    threshold = models.JSONField(null=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['host','key'],
+            condition=models.Q(state__in=['pending','active']), name='monitor_live_problem_unique')]
+        indexes = [models.Index(fields=['state','-since'], name='monitor_problem_state_idx')]
+
+
+class Notification(models.Model):
+    problem = models.ForeignKey(Problem, on_delete=models.CASCADE, null=True, blank=True)
+    kind = models.CharField(max_length=16)
+    recipient = models.CharField(max_length=64)
+    thread_id = models.PositiveIntegerField(null=True, blank=True)
+    recipient_key = models.CharField(max_length=96)
+    text = models.TextField()
+    link = models.URLField(max_length=768, blank=True, default='')
+    state = models.CharField(max_length=16, default='pending', db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    next_attempt = models.DateTimeField(db_index=True)
+    lease_until = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=128, blank=True, default='')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['problem','kind','recipient_key'], name='monitor_notification_unique')]
+        indexes = [models.Index(fields=['state','next_attempt'], name='monitor_notice_due_idx')]
