@@ -48,7 +48,9 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - run: python backend/manage.py migrate --noinput
       - run: python backend/manage.py test monitor
+      - run: python backend/manage.py makemigrations --check --dry-run
       - run: python backend/manage.py monitor_maintenance --once
+      - run: python backend/manage.py monitor_notifications --once
   frontend:
     runs-on: ubuntu-latest
     defaults:

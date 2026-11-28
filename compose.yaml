@@ -30,6 +30,16 @@ services:
       backend:
         condition: service_started
     restart: unless-stopped
+  notifications:
+    image: ghcr.io/ogsvnv/ospulse-backend:${OSPULSE_IMAGE_TAG:-latest}
+    env_file: .env
+    command: ["python","manage.py","monitor_notifications"]
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    restart: unless-stopped
   frontend:
     image: ghcr.io/ogsvnv/ospulse-frontend:${OSPULSE_IMAGE_TAG:-latest}
     ports: ["127.0.0.1:${OSPULSE_PORT:-18080}:80"]

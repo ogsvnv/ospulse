@@ -40,7 +40,7 @@ async function exit(){
 {#if isLogin}
     {@render children()}
 {:else if session?.authenticated}
-    <header><a href="/">◉ OSPulse <small class="muted">v{pkg.version}</small></a><nav><a href="/">Серверы</a>{#if session.can_manage_tokens}<a href="/api-tokens/">API Token</a>{/if}<a href="/admin/">Администрирование</a><label class="refresh-setting">Обновление <select bind:value={refreshSeconds} onchange={()=>setIntervalPreference(refreshSeconds)}>{#each intervals as seconds}<option value={seconds}>{seconds} сек.</option>{/each}</select></label><span class="muted">{session.username}</span><button onclick={exit} disabled={busy}>Выйти</button></nav></header>
+    <header><a href="/">◉ OSPulse <small class="muted">v{pkg.version}</small></a><nav><a href="/">Серверы</a><a href="/alerts/">Проблемы и уведомления</a>{#if session.can_manage_tokens}<a href="/api-tokens/">API Token</a>{/if}<a href="/admin/">Администрирование</a><label class="refresh-setting">Обновление <select bind:value={refreshSeconds} onchange={()=>setIntervalPreference(refreshSeconds)}>{#each intervals as seconds}<option value={seconds}>{seconds} сек.</option>{/each}</select></label><span class="muted">{session.username}</span><button onclick={exit} disabled={busy}>Выйти</button></nav></header>
     <main>{#if error}<p role="alert">{error}</p>{/if}{#if session.version && session.version!==pkg.version}<p role="alert">Версии frontend и backend различаются. Обновите оба компонента.</p>{/if}{@render children()}</main>
 {:else}
     <div class="gate"><h2>◉ OSPulse</h2>{#if error}<p role="alert">{error}</p><button onclick={verify}>Повторить</button>{:else}<p class="muted" role="status">Проверка сессии…</p>{/if}</div>
