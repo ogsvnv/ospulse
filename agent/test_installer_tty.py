@@ -16,17 +16,18 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'install-agent.sh'
 
 @unittest.skipUnless(pexpect and shutil.which('whiptail'), 'requires pexpect and whiptail')
 class InstallerTTYTests(unittest.TestCase):
-    def launch(self, pipeline=False, text=False):
+    def launch(self, pipeline=False, text=False, sudo=False):
         file = shlex.quote(str(SCRIPT))
-        command = f'cat {file} | bash -s -- --preview-menu' if pipeline else f'bash {file} --preview-menu'
+        prefix = 'sudo -n ' if sudo else ''
+        command = f'cat {file} | {prefix}bash -s -- --preview-menu' if pipeline else f'{prefix}bash {file} --preview-menu'
         env = dict(os.environ, TERM='xterm', OSPULSE_AGENT_TEXT='1' if text else '0')
         child = pexpect.spawn('/bin/bash', ['-c', command], env=env, encoding='utf-8',
                               dimensions=(30, 100), timeout=12)
         self.addCleanup(child.close, force=True)
         return child
 
-    def select(self, pipeline):
-        child = self.launch(pipeline=pipeline)
+    def select(self, pipeline, sudo=False):
+        child = self.launch(pipeline=pipeline, sudo=sudo)
         child.expect_exact('OSPulse Agent Installer')
         time.sleep(0.25)
         child.send('\x1bOB')  # xterm application cursor down
@@ -40,6 +41,10 @@ class InstallerTTYTests(unittest.TestCase):
 
     def test_arrow_enter_pipe(self):
         self.select(True)
+
+    @unittest.skipUnless(shutil.which('sudo') and os.getenv('GITHUB_ACTIONS') == 'true', 'CI passwordless sudo')
+    def test_arrow_enter_sudo_pipe(self):
+        self.select(True, sudo=True)
 
     def test_escape(self):
         child = self.launch(pipeline=True)
