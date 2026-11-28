@@ -14,7 +14,8 @@ if [[ ! -f .env ]]; then
  [[ "$host" =~ ^[a-zA-Z0-9.-]+$ ]] || exit 1
  printf 'DJANGO_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\nALLOWED_HOSTS=localhost,127.0.0.1,%s\nCSRF_TRUSTED_ORIGINS=https://%s\nSECURE_COOKIES=1\nOSPULSE_PORT=18080\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$host" "$host" > .env
 fi
-docker compose up -d --build
+docker compose pull
+docker compose up -d --no-build --pull never
 port=$(sed -n 's/^OSPULSE_PORT=//p' .env | tail -n 1)
 echo "Configure HTTPS reverse proxy to 127.0.0.1:${OSPULSE_PORT:-${port:-18080}}, then run:"
 echo "cd $dir && docker compose exec backend python manage.py createsuperuser"

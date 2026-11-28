@@ -6,7 +6,7 @@
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-server.sh | bash
 ```
-Требуются Git, Docker Compose, OpenSSL. Установщик спрашивает домен, создаёт секреты и запускает контейнеры. Настройте внешний HTTPS reverse proxy на 127.0.0.1:18080 (перезаписывайте X-Forwarded-Proto на https) и создайте администратора:
+Требуются Git, Docker Compose, OpenSSL. Установщик спрашивает домен, создаёт секреты и скачивает готовые Docker-образы из GHCR, без локальной сборки. Настройте внешний HTTPS reverse proxy на 127.0.0.1:18080 (перезаписывайте X-Forwarded-Proto на https) и создайте администратора:
 ```bash
 cd ~/ospulse
 docker compose exec backend python manage.py createsuperuser
@@ -25,6 +25,20 @@ curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-agent.s
 systemctl status ospulse-agent
 journalctl -u ospulse-agent -f
 ```
+
+## Docker-образы
+
+GitHub Actions после успешных тестов и сборки frontend публикует:
+- `ghcr.io/ogsvnv/ospulse-backend:latest`
+- `ghcr.io/ogsvnv/ospulse-frontend:latest`
+
+Поддерживаются linux/amd64 и linux/arm64. Оба образа также получают тег `sha-<полный SHA коммита>`. Для установки согласованной пары можно задать `OSPULSE_IMAGE_TAG=sha-...` в .env. Тег latest меняется после публикации обоих образов (обновление тегов не атомарно).
+
+Для публичной установки оба пакета GHCR должны иметь видимость Public; если GitHub вернул denied, проверьте настройки Packages или авторизуйтесь в GHCR с разрешением read:packages.
+
+PostgreSQL скачивается отдельно. Для новой базы можно выбрать уже имеющийся образ, например `OSPULSE_POSTGRES_IMAGE=postgres:16-alpine` в .env. Не меняйте основную версию PostgreSQL для существующего тома без миграции.
+
+Локальная разработка: `docker compose -f compose.yaml -f compose.dev.yaml up -d --build`.
 
 ## Обновление
 Добавьте -s -- --update после bash (или sudo bash). Перед обновлением сделайте резервную копию БД.

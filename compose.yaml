@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:17-alpine
+    image: ${OSPULSE_POSTGRES_IMAGE:-postgres:17-alpine}
     environment:
       POSTGRES_DB: ospulse
       POSTGRES_USER: ospulse
@@ -13,7 +13,7 @@ services:
       retries: 20
     restart: unless-stopped
   backend:
-    build: ./backend
+    image: ghcr.io/ogsvnv/ospulse-backend:${OSPULSE_IMAGE_TAG:-latest}
     env_file: .env
     depends_on:
       db:
@@ -21,7 +21,7 @@ services:
     volumes: [static:/app/static]
     restart: unless-stopped
   frontend:
-    build: ./frontend
+    image: ghcr.io/ogsvnv/ospulse-frontend:${OSPULSE_IMAGE_TAG:-latest}
     ports: ["127.0.0.1:${OSPULSE_PORT:-18080}:80"]
     depends_on: [backend]
     volumes: [static:/static:ro]

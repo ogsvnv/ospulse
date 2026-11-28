@@ -1,0 +1,7 @@
+services:
+  backend:
+    image: ospulse-backend:dev
+    build: ./backend
+  frontend:
+    image: ospulse-frontend:dev
+    build: ./frontend
