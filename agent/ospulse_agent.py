@@ -71,7 +71,11 @@ def inventory(_five_minute_slot):
 def disk_metrics():
     rows=[]
     seen=set()
-    for part in psutil.disk_partitions(all=False):
+    try:
+        partitions=psutil.disk_partitions(all=False)
+    except (OSError,psutil.Error):
+        return []
+    for part in partitions:
         if part.fstype in ('tmpfs','devtmpfs','overlay','squashfs','proc','sysfs','cgroup','cgroup2','nfs','nfs4','cifs','smb3','fuse.sshfs'):
             continue
         try:
@@ -79,7 +83,7 @@ def disk_metrics():
             if device in seen:
                 continue
             usage=psutil.disk_usage(part.mountpoint)
-        except (OSError,ValueError):
+        except (OSError,ValueError,psutil.Error):
             continue
         seen.add(device)
         rows.append(dict(device=part.device[:256],mount=part.mountpoint[:256],fstype=part.fstype[:256],
@@ -90,12 +94,17 @@ def disk_metrics():
 
 
 def interface_metrics(previous,current,elapsed):
-    states=psutil.net_if_stats()
+    try:
+        states=psutil.net_if_stats()
+    except (OSError,psutil.Error):
+        states={}
     rows=[]
     for name,counters in sorted(current.items())[:128]:
         old=previous.get(name)
         def rate(key):
-            return max(0,getattr(counters,key)-getattr(old,key))/elapsed if old else None
+            if old is None or getattr(counters,key)<getattr(old,key):
+                return None
+            return (getattr(counters,key)-getattr(old,key))/elapsed
         rows.append(dict(name=name[:256],up=states[name].isup if name in states else None,
                          rx=rate('bytes_recv'),tx=rate('bytes_sent'),
                          errors_in=counters.errin,errors_out=counters.errout))
