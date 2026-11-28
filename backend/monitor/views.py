@@ -22,7 +22,7 @@ def detail(request,pk):
 def ingest(request):
     auth=request.headers.get('Authorization','')
     if not auth.startswith('Bearer ') or len(auth)>256: return Response(status=401)
-    h=Host.objects.filter(token_hash=hashlib.sha256(auth[7:].encode()).hexdigest()).first()
+    h=Host.objects.filter(token_hash=hashlib.sha256(auth[7:].encode()).hexdigest(),token_active=True).first()
     if not h: return Response(status=401)
     d=request.data
     if not isinstance(d,dict): return Response(status=400)
@@ -33,6 +33,7 @@ def ingest(request):
         metrics[k]=v
     metrics['os']=str(d.get('os',''))[:128]
     with transaction.atomic():
-        Host.objects.filter(pk=h.pk).update(latest=metrics,last_seen=timezone.now())
+        if not Host.objects.filter(pk=h.pk,token_hash=h.token_hash,token_active=True).update(latest=metrics,last_seen=timezone.now()):
+            return Response(status=401)
         Sample.objects.create(host=h,metrics=metrics)
     return Response({'ok':True})

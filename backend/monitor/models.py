@@ -2,6 +2,8 @@ from django.db import models
 class Host(models.Model):
     name=models.CharField(max_length=128,unique=True)
     token_hash=models.CharField(max_length=64,unique=True,editable=False)
+    token_active=models.BooleanField(default=True)
+    token_created_at=models.DateTimeField(null=True,blank=True)
     last_seen=models.DateTimeField(null=True,blank=True)
     latest=models.JSONField(default=dict,blank=True)
     def __str__(self): return self.name

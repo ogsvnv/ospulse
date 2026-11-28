@@ -1,11 +1,15 @@
-import hashlib,secrets
-from django.core.management.base import BaseCommand,CommandError
-from monitor.models import Host
+from django.core.management.base import BaseCommand, CommandError
+from django.db import IntegrityError
+from monitor.tokens import create_host
+
+
 class Command(BaseCommand):
-    def add_arguments(self,p): p.add_argument('name')
-    def handle(self,*args,**opts):
-        name=opts['name']
-        if not name or len(name)>128 or Host.objects.filter(name=name).exists(): raise CommandError('Invalid or existing host')
-        token=secrets.token_urlsafe(32)
-        Host.objects.create(name=name,token_hash=hashlib.sha256(token.encode()).hexdigest())
+    def add_arguments(self, parser):
+        parser.add_argument('name')
+
+    def handle(self, *args, **opts):
+        try:
+            _, token = create_host(opts['name'])
+        except (ValueError, IntegrityError):
+            raise CommandError('Invalid or existing host')
         self.stdout.write(token)
