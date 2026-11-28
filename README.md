@@ -21,9 +21,9 @@ docker compose exec backend python manage.py add_host park
 
 ## Установка агента (Ubuntu/Debian)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-agent.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-agent.sh -o ospulse-install-agent.sh && sudo bash ospulse-install-agent.sh
 ```
-Установщик открывает меню whiptail (или текстовое меню). Для SSH нужен интерактивный терминал (`ssh -t`). Если диалог не поддерживается терминалом, запустите `sudo env OSPULSE_AGENT_TEXT=1 ospulse-agent` для текстового меню. Для проверки клавиатуры без изменений системы используйте `ospulse-agent --preview-menu`. Выберите установку, введите HTTPS-адрес, токен узла и интервал сбора 1–15 секунд (по умолчанию 5). Токен создаётся администратором в разделе API Token веб-интерфейса или серверной командой add_host. Имя узла задаётся на сервере. Агент работает под отдельным пользователем ospulse как systemd service.
+Установщик открывает меню whiptail (или текстовое меню). Для SSH нужен интерактивный терминал (`ssh -t`). Не передавайте скрипт через `curl | sudo bash`: режим `use_pty` в sudo может блокировать передачу клавиш. Скачайте файл и запустите отдельно, как показано выше. Если диалог не поддерживается терминалом, запустите `sudo env OSPULSE_AGENT_TEXT=1 ospulse-agent` для текстового меню. Для проверки клавиатуры без изменений системы используйте `ospulse-agent --preview-menu`. Выберите установку, введите HTTPS-адрес, токен узла и интервал сбора 1–15 секунд (по умолчанию 5). Токен создаётся администратором в разделе API Token веб-интерфейса или серверной командой add_host. Имя узла задаётся на сервере. Агент работает под отдельным пользователем ospulse как systemd service.
 
 После установки меню доступно через `sudo ospulse-agent`. Команды: `--update`, `--configure`, `--check`, `--status`, `--logs`, `--restart`, `--uninstall`. Диагностика отправляет один реальный образец метрик; удаление требует подтверждения и не удаляет историю на сервере. Обновление сохраняет конфигурацию. Базовые метрики обязательны для текущего API, будущие модули только перечислены.
 ```bash
@@ -46,7 +46,7 @@ PostgreSQL скачивается отдельно. Для новой базы �
 Локальная разработка: `docker compose -f compose.yaml -f compose.dev.yaml up -d --build`.
 
 ## Обновление
-Добавьте -s -- --update после bash (или sudo bash). Перед обновлением сделайте резервную копию БД.
+Для сервера добавьте `-s -- --update` после bash. Для агента запустите `sudo ospulse-agent --update` или `sudo bash ospulse-install-agent.sh --update`. Перед обновлением сервера сделайте резервную копию БД.
 
 ## Реализовано
 Django REST API, PostgreSQL, SvelteKit SPA, плитки, страница узла, история последних 120 измерений, опрос каждые 5 секунд, CPU/RAM/swap/корневой диск/трафик/uptime/load, токены узлов, доступ к UI для staff.
