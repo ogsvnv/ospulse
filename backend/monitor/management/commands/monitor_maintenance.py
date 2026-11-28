@@ -1,0 +1,38 @@
+import time
+from django.core.management.base import BaseCommand
+from django.db import DatabaseError, close_old_connections
+from monitor.history import compact_batch, policy
+from monitor.availability import scan_offline
+
+
+class Command(BaseCommand):
+    help = 'Compact expired metrics and detect offline hosts'
+
+    def add_arguments(self, parser):
+        parser.add_argument('--once', action='store_true')
+
+    def handle(self, *args, **options):
+        policy()
+        last = -60
+        while True:
+            try:
+                close_old_connections()
+                scan_offline()
+                if options['once'] or time.monotonic()-last >= 60:
+                    total = 0
+                    for _ in range(10):
+                        count = compact_batch()
+                        if not count:
+                            break
+                        total += count
+                        if count < 2000:
+                            break
+                    self.stdout.write(f'Compacted raw samples: {total}')
+                    last = time.monotonic()
+            except DatabaseError as exc:
+                if options['once']:
+                    raise
+                self.stderr.write('Maintenance database unavailable: '+type(exc).__name__)
+            if options['once']:
+                return
+            time.sleep(10)
