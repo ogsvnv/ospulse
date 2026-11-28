@@ -19,6 +19,36 @@ jobs:
       - run: python -m unittest discover -s agent -v
       - run: python -m compileall -q agent backend
       - run: bash -n install-agent.sh && bash -n install-server.sh
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ospulse
+          POSTGRES_USER: ospulse
+          POSTGRES_PASSWORD: ci-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ospulse"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret
+      SECURE_COOKIES: '0'
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PASSWORD: ci-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - run: python backend/manage.py migrate --noinput
+      - run: python backend/manage.py test monitor
+      - run: python backend/manage.py monitor_maintenance --once
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -34,7 +64,7 @@ jobs:
       - run: npm run build
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend]
+    needs: [backend, frontend, postgres]
     runs-on: ubuntu-latest
     permissions:
       contents: write
