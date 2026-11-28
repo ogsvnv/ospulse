@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand
 from django.db import DatabaseError, close_old_connections
 from monitor.history import compact_batch, policy
 from monitor.availability import scan_offline
+from monitor.alerts import scan_problems
 
 
 class Command(BaseCommand):
@@ -18,6 +19,7 @@ class Command(BaseCommand):
             try:
                 close_old_connections()
                 scan_offline()
+                scan_problems()
                 if options['once'] or time.monotonic()-last >= 60:
                     total = 0
                     for _ in range(10):
