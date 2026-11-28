@@ -36,4 +36,30 @@ def extended(data):
         updates['disks']=clean_list(data['disks'],disk_schema,64)
     if 'interfaces' in data:
         updates['interfaces']=clean_list(data['interfaces'],interface_schema,128)
+    if 'modules' in data:
+        updates['modules']=clean_modules(data['modules'])
     return updates
+
+
+def clean_modules(value):
+    if not isinstance(value,dict):
+        raise ValueError
+    schemas={
+        'docker': ({**dict.fromkeys(('name','image','state','health','started_at'),string),'restarts':number},48),
+        'systemd': ({**dict.fromkeys(('name','load','active','sub'),string),'restarts':number},16),
+    }
+    modules={}
+    for key,(schema,limit) in schemas.items():
+        if key not in value:
+            continue
+        item=value[key]
+        if not isinstance(item,dict) or item.get('status') not in ('disabled','pending','ok','unavailable','error'):
+            raise ValueError
+        status=item['status']
+        at=item.get('collected_at')
+        reason=item.get('reason','')
+        if type(at) is not int or not number(at,10**12) or not string(reason):
+            raise ValueError
+        rows=clean_list(item.get('rows',[]),schema,limit)
+        modules[key]={'status':status,'collected_at':at,'reason':reason,'rows':rows}
+    return modules
