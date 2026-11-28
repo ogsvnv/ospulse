@@ -78,7 +78,7 @@ def compact_batch(now=None, limit=2000):
 def history(host, period, now=None):
     now = now or timezone.now()
     duration, step = PERIODS[period]
-    start = now-timedelta(seconds=duration)
+    start = bucket_time(now-timedelta(seconds=duration),step)
     groups = defaultdict(dict)
     # A consistent snapshot prevents a concurrent compactor from moving rows
     # between the raw and aggregate reads. Same lock as the compactor.
