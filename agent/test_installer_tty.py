@@ -43,8 +43,33 @@ class InstallerTTYTests(unittest.TestCase):
         self.select(True)
 
     @unittest.skipUnless(shutil.which('sudo') and os.getenv('GITHUB_ACTIONS') == 'true', 'CI passwordless sudo')
-    def test_arrow_enter_sudo_pipe(self):
-        self.select(True, sudo=True)
+    def test_sudo_pipe_fails_with_launch_instructions(self):
+        child = self.launch(pipeline=True, sudo=True)
+        child.expect_exact('Скачайте установщик и запустите его отдельной командой:')
+        child.expect_exact('sudo bash ospulse-install-agent.sh')
+        child.expect(pexpect.EOF)
+        child.close()
+        self.assertNotEqual(child.exitstatus, 0)
+
+    @unittest.skipUnless(shutil.which('sudo') and os.getenv('GITHUB_ACTIONS') == 'true', 'CI passwordless sudo')
+    def test_arrow_enter_sudo_direct(self):
+        self.select(False, sudo=True)
+
+    def test_up_down_tab_enter(self):
+        child = self.launch()
+        child.expect_exact('OSPulse Agent Installer')
+        time.sleep(0.25)
+        child.send('\x1bOB')
+        time.sleep(0.1)
+        child.send('\x1bOB')
+        time.sleep(0.1)
+        child.send('\x1bOA')
+        time.sleep(0.1)
+        child.send('\t')
+        time.sleep(0.1)
+        child.send('\r')
+        child.expect_exact('MENU_SELECTION=2')
+        child.expect(pexpect.EOF)
 
     def test_escape(self):
         child = self.launch(pipeline=True)
