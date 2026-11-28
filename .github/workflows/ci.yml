@@ -13,6 +13,7 @@ jobs:
         env:
           DJANGO_SECRET_KEY: ci-only-secret
           SECURE_COOKIES: '0'
+      - run: python -m unittest discover -s agent
       - run: python -m compileall -q agent backend
       - run: bash -n install-agent.sh && bash -n install-server.sh
   frontend:
