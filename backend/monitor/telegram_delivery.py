@@ -10,7 +10,7 @@ from django.conf import settings as django_settings
 from django.db import transaction
 from django.utils import timezone
 from .models import AlertSettings, Notification
-from .alerts import recipient_key, settings_row
+from .alerts import recipient_key, matches
 
 MAX_ATTEMPTS=8
 TTL=timedelta(hours=24)
@@ -85,16 +85,21 @@ def claim(now):
             return None
         if Notification.objects.filter(sent_at__gt=now-timedelta(seconds=2)).exists():
             return None
-        allowed={recipient_key(r) for r in cfg.recipients if r.get('enabled',True)}
+        if Notification.objects.filter(state='retry',error='Telegram HTTP 429',next_attempt__gt=now).exists():
+            return None
+        allowed={recipient_key(r):r for r in cfg.recipients if r.get('enabled',True)}
         for notice in Notification.objects.filter(state__in=['pending','retry'],next_attempt__lte=now).order_by('created_at','pk')[:100]:
             if (notice.kind!='test' and not cfg.enabled) or not cfg.token_encrypted or notice.recipient_key not in allowed or notice.attempts>=MAX_ATTEMPTS or notice.created_at<now-TTL:
                 notice.state='skipped';notice.error='Доставка отключена или истёк срок'
+                notice.save(update_fields=['state','error']);continue
+            if notice.problem_id and not matches(allowed[notice.recipient_key],notice.problem,notice.kind):
+                notice.state='skipped';notice.error='Фильтр получателя изменён'
                 notice.save(update_fields=['state','error']);continue
             if notice.kind=='resolved':
                 previous=Notification.objects.filter(problem=notice.problem,kind='opened',recipient_key=notice.recipient_key).first()
                 if previous and previous.state in ('pending','retry','sending'):
                     continue
-                if not previous or previous.state!='sent':
+                if not previous or (previous.state!='sent' and not (previous.state=='skipped' and previous.error=='Открытие отключено получателем')):
                     notice.state='skipped';notice.error='Первичное уведомление не доставлено'
                     notice.save(update_fields=['state','error']);continue
             notice.state='sending'
