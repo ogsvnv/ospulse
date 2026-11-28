@@ -1,1 +1,86 @@
-<script lang="ts">import {agentVersionLabel} from "$lib/agent-version.js";import {redirectToLogin} from "$lib/auth.js";import {onMount} from 'svelte';import {page} from '$app/state';let host=$state<any>(null),error=$state(''),tab=$state('Обзор');async function refresh(){try{const r=await fetch('/api/hosts/'+page.params.id+'/');if(r.status===403||r.status===401){redirectToLogin();return}if(!r.ok)throw Error();host=await r.json();error=''}catch{error='Не удалось загрузить сервер'}} onMount(()=>{refresh();const id=setInterval(refresh,5000);return()=>clearInterval(id)});function points(key:string){return (host?.history??[]).map((s:any,i:number)=>[i*600/Math.max(1,host.history.length-1),100-(s[key]??0)] .join(',')).join(' ')}</script><a href="/">← Все серверы</a>{#if error}<p>{error}</p>{/if}{#if host}<h1><span class={host.online?'online':'offline'}>●</span> {host.name}</h1><p class="muted">{host.metrics.os??'—'} · Uptime: {Math.floor((host.metrics.uptime??0)/3600)} ч.</p><p class="muted agent-version">{agentVersionLabel(host.agent_version,host.online)}</p><nav>{#each ['Обзор','Ресурсы','Сеть','Диски','Инструменты'] as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>{#if tab==='Инструменты'}<div class="card"><h2>Инструменты управления</h2><p>Удалённое управление отключено в прототипе. Планируются Docker, systemd, журналы и терминал.</p></div>{:else if tab==='Сеть'}<div class="card">Входящий: {host.metrics.rx??0} байт/с · Исходящий: {host.metrics.tx??0} байт/с</div>{:else}<div class="grid">{#each (tab==='Диски'?['disk']:['cpu','ram','swap','disk']) as key}<section class="card"><h2>{key.toUpperCase()} · {host.metrics[key]?.toFixed(1)??'—'}%</h2><svg viewBox="0 0 600 100" role="img" aria-label={'История '+key}><polyline points={points(key)} fill="none" stroke="#58a6ff" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><p class="muted">Последние 120 измерений</p></section>{/each}</div>{/if}{/if}<style>.agent-version{font-size:13px;overflow-wrap:anywhere}nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}.active{background:#1765ad}svg{width:100%;background:#101a2b;border-radius:8px}</style>
+<script lang="ts">
+    import {onMount} from 'svelte';
+    import {page} from '$app/state';
+    import {redirectToLogin} from '$lib/auth.js';
+    import {agentVersionLabel} from '$lib/agent-version.js';
+    import {poll,periods,percent,speed,bytes,uptime,statusLabel} from '$lib/monitoring.js';
+    import MetricChart from '$lib/MetricChart.svelte';
+    let host=$state<any>(null), graph=$state<any>(null), events=$state<any[]>([]), error=$state(''), tab=$state('Обзор'), period=$state('10m');
+    let runner:{trigger:()=>void,stop:()=>void}|undefined;
+    let loadedPeriod=$state('');
+    const tabs=['Обзор','Ресурсы','Сеть','Диски','Доступность','Инструменты'];
+    const charts=[['cpu','CPU','%'],['ram','RAM','%'],['swap','Swap','%'],['disk','Диск /','%'],['load','Load Average',''],['rx','Входящий трафик','Мбит/с'],['tx','Исходящий трафик','Мбит/с']];
+    async function get(url:string){
+        const response=await fetch(url,{cache:'no-store'});
+        if(response.status===401||response.status===403){redirectToLogin();throw Error('Сессия истекла')}
+        if(!response.ok)throw Error('Ошибка API');
+        return response.json();
+    }
+    async function refresh(){
+        const id=page.params.id, requested=period;
+        const root='/api/hosts/'+id+'/';
+        try{
+            const [next,history,availability]=await Promise.all([get(root),get(root+'history/?period='+requested),get(root+'availability/')]);
+            if(id!==page.params.id)return;
+            host=next;events=availability;
+            if(requested===period){graph=history;loadedPeriod=requested}
+            error='';
+        }catch{error='Не удалось обновить данные сервера'}
+    }
+    onMount(()=>{runner=poll(refresh);return()=>runner?.stop()});
+    function selectPeriod(value:string){if(period!==value){period=value;runner?.trigger()}}
+    function outage(index:number){
+        const event=events[index],next=events[index+1];
+        if(event.online)return '—';
+        const end=next?Date.parse(next.time):Date.now();
+        return uptime(Math.max(0,(end-Date.parse(event.time))/1000));
+    }
+</script>
+<svelte:head><title>{host?.name??'Сервер'} · OSPulse</title></svelte:head>
+<a href="/">← Все серверы</a>
+{#if error}<p role="alert" class="offline">{error}</p>{/if}
+{#if !host&&!error}<p class="muted" role="status">Загрузка…</p>{/if}
+{#if host}
+    <h1><span class={host.online?'online':host.last_seen?'offline':'muted'}>●</span> {host.name}</h1>
+    <p class="muted">{statusLabel(host)} · {host.inventory?.distribution||host.metrics.os||'—'} · Uptime: {uptime(host.metrics.uptime)}</p>
+    <p class="muted">{agentVersionLabel(host.agent_version,host.online)} · Последняя связь: {host.last_seen?new Date(host.last_seen).toLocaleString('ru-RU'):'—'}</p>
+    <nav>{#each tabs as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>
+    {#if tab==='Инструменты'}
+        <div class="card"><h2>Инструменты управления</h2><p>Удалённое управление пока не реализовано.</p></div>
+    {:else if tab==='Доступность'}
+        <section class="card"><h2>Последние 200 переходов</h2>
+            {#if !events.length}<p class="muted">Нет зарегистрированных событий.</p>{/if}
+            {#each [...events].reverse() as event,i}
+                <div class="item"><strong class={event.online?'online':'offline'}>{event.online?'Online':'Offline'}</strong><span>{new Date(event.time).toLocaleString('ru-RU')}</span><span>{outage(events.length-1-i)}</span></div>
+            {/each}
+        </section>
+    {:else}
+        {#if tab==='Обзор'||tab==='Ресурсы'}
+            <div class="grid inventory">
+                <section class="card"><h3>Процессор</h3><p>{host.inventory?.cpu_model||'—'}</p><p class="muted">Ядра: {host.inventory?.physical_cores??'—'} · Потоки: {host.inventory?.logical_cores??'—'}</p></section>
+                <section class="card"><h3>Память</h3><p>RAM: {bytes(host.inventory?.ram_total)} · {percent(host.metrics.ram)}</p><p>Swap: {bytes(host.inventory?.swap_total)} · {percent(host.metrics.swap)}</p></section>
+                <section class="card"><h3>ОС</h3><p>{host.inventory?.distribution||host.metrics.os||'—'}</p><p class="muted">Ядро: {host.inventory?.kernel||'—'} · {host.inventory?.architecture||'—'}</p></section>
+            </div>
+        {/if}
+        {#if tab==='Сеть'}
+            <section class="card"><h2>Сетевые интерфейсы</h2>{#if !host.metrics.interfaces?.length}<p class="muted">Нет данных от агента.</p>{/if}
+            {#each host.metrics.interfaces??[] as iface}<div class="item"><strong>{iface.name??'—'}</strong><span>{iface.up===null||iface.up===undefined?'—':iface.up?'Up':'Down'}</span><span>↓ {speed(iface.rx)} · ↑ {speed(iface.tx)}</span><small>Ошибки RX/TX: {iface.errors_in??'—'} / {iface.errors_out??'—'}</small></div>{/each}</section>
+        {/if}
+        {#if tab==='Диски'}
+            <section class="card"><h2>Локальные файловые системы</h2>{#if !host.metrics.disks?.length}<p class="muted">Нет данных от агента.</p>{/if}
+            {#each host.metrics.disks??[] as disk}<div class="item"><strong>{disk.mount??'—'}</strong><span>{disk.device??'—'} · {disk.fstype??'—'}</span><span>{bytes(disk.used)} / {bytes(disk.total)} · {percent(disk.percent)}</span><small>Свободно: {bytes(disk.free)}</small></div>{/each}</section>
+        {/if}
+        <div class="period"><strong>Период</strong>{#each periods as [value,label]}<button class:active={period===value} onclick={()=>selectPeriod(value)}>{label}</button>{/each}</div>
+        {#if loadedPeriod!==period}<p class="muted" role="status">Загрузка истории за выбранный период…</p>{/if}
+        {#if graph&&loadedPeriod===period}
+            <div class="grid">
+                {#each charts.filter(c=>tab==='Сеть'?['rx','tx'].includes(c[0]):tab==='Диски'?c[0]==='disk':tab==='Ресурсы'?['cpu','ram','swap','load'].includes(c[0]):true) as [key,title,unit]}
+                    <MetricChart data={graph} metric={key} {title} {unit}/>
+                {/each}
+            </div>
+        {/if}
+    {/if}
+{/if}
+<style>
+nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0;align-items:center}.active{background:#1765ad}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid #293b53;overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:#9baac0}.card{overflow-wrap:anywhere}
+</style>
