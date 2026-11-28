@@ -1,5 +1,6 @@
 <script lang="ts">
     import {onMount} from 'svelte';
+    import pkg from '../../../package.json';
     import {getSession, signIn, safeNext} from '$lib/auth.js';
     let username = $state('');
     let password = $state('');
@@ -60,7 +61,7 @@
         </form>
         <div class="foot"><span class="dot"></span> Защищённая авторизация</div>
     </section>
-    <p class="caption">OSPulse · Система мониторинга Linux-серверов</p>
+    <p class="caption">OSPulse v{pkg.version} · Система мониторинга Linux-серверов</p>
 </div>
 
 <style>

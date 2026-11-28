@@ -12,7 +12,7 @@ class Sample(models.Model):
     timestamp=models.DateTimeField(auto_now_add=True,db_index=True)
     metrics=models.JSONField()
     class Meta:
-        indexes=[models.Index(fields=['host','-timestamp'])]
+        indexes=[models.Index(fields=['host','-timestamp'],name='monitor_sample_host_time_idx')]
 
 class LoginAttempt(models.Model):
     key = models.CharField(max_length=64, primary_key=True)

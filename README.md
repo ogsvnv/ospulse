@@ -1,4 +1,4 @@
-# OSPulse · 0.1.0
+# OSPulse · 0.1.1
 
 Система централизованного мониторинга Linux-серверов. Экспериментальный прототип, не production-ready.
 
@@ -35,13 +35,17 @@ systemctl status ospulse-agent
 journalctl -u ospulse-agent -f
 ```
 
+## Версия
+
+Версия определяется файлом `VERSION`; CI проверяет совпадение backend, frontend и агента. Версия отображается на странице входа и в шапке; API `/api/auth/session/` сообщает версию backend. На агенте: `ospulse-agent --version`. История изменений: [CHANGELOG.md](CHANGELOG.md).
+
 ## Docker-образы
 
 GitHub Actions после успешных тестов и сборки frontend публикует:
 - `ghcr.io/ogsvnv/ospulse-backend:latest`
 - `ghcr.io/ogsvnv/ospulse-frontend:latest`
 
-Поддерживаются linux/amd64 и linux/arm64. Оба образа также получают тег `sha-<полный SHA коммита>`. Для установки согласованной пары можно задать `OSPULSE_IMAGE_TAG=sha-...` в .env. Тег latest меняется после публикации обоих образов (обновление тегов не атомарно).
+Поддерживаются linux/amd64 и linux/arm64. Для опубликованного релиза оба образа получают общий тег версии (например, `0.1.1`); задайте `OSPULSE_IMAGE_TAG=0.1.1` для установки именно этой версии после завершения публикации. Оба образа также получают тег `sha-<полный SHA коммита>`. Для установки согласованной пары можно задать `OSPULSE_IMAGE_TAG=sha-...` в .env. Тег latest меняется после публикации обоих образов (обновление тегов не атомарно).
 
 Для публичной установки оба пакета GHCR должны иметь видимость Public; если GitHub вернул denied, проверьте настройки Packages или авторизуйтесь в GHCR с разрешением read:packages.
 

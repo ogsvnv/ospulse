@@ -5,8 +5,14 @@ app=/opt/ospulse-agent
 config=/etc/ospulse/agent.json
 unit=ospulse-agent.service
 repo=https://github.com/ogsvnv/ospulse.git
+if [[ "${1:-}" == --version ]]; then
+ if [[ -x "$app/venv/bin/python" && -f "$app/ospulse_agent.py" ]]; then
+  exec "$app/venv/bin/python" "$app/ospulse_agent.py" --version
+ fi
+ echo "OSPulse Agent не установлен" >&2; exit 1
+fi
 if [[ "${1:-}" == --help ]]; then
- echo "Usage: ospulse-agent [--install|--update|--configure|--check|--status|--logs|--restart|--uninstall|--preview-menu]"
+ echo "Usage: ospulse-agent [--install|--update|--configure|--check|--status|--logs|--restart|--uninstall|--preview-menu|--version]"
  exit 0
 fi
 (( $# <= 1 )) || exit 2

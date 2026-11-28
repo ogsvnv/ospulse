@@ -1,6 +1,12 @@
 import unittest
+import http.client
+import json
+import tempfile
+from pathlib import Path
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch, MagicMock
-from ospulse_agent import validate_config, upload, NoRedirect
+from ospulse_agent import validate_config, upload, NoRedirect, run
 
 
 class AgentTests(unittest.TestCase):
@@ -16,6 +22,28 @@ class AgentTests(unittest.TestCase):
                        dict(url="https://example.com", token="abc", interval=16),
                        dict(url="https://example.com", token="abc", interval=True)):
             with self.subTest(config=config), self.assertRaises(ValueError):
+                validate_config(config)
+
+    def test_recovery_after_incomplete_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'agent.json'
+            path.write_text(json.dumps({'url':'https://example.com','token':'secret'}))
+            output = StringIO()
+            with patch.dict('os.environ', {'OSPULSE_CONFIG':str(path)}), \
+                 patch('ospulse_agent.time.sleep', side_effect=[None, None, KeyboardInterrupt]), \
+                 patch('ospulse_agent.collect', return_value=({'cpu':1}, None, 1)), \
+                 patch('ospulse_agent.upload', side_effect=[http.client.IncompleteRead(b''), None]) as send, \
+                 redirect_stdout(output):
+                with self.assertRaises(KeyboardInterrupt):
+                    run()
+            self.assertEqual(send.call_count, 2)
+            self.assertIn('Upload failed: IncompleteRead', output.getvalue())
+            self.assertIn('Upload recovered', output.getvalue())
+            self.assertNotIn('secret', output.getvalue())
+
+    def test_invalid_config_types(self):
+        for config in (None, [], {'url':None,'token':'abc'}, {'url':'https://example.com\\x01','token':'abc'}, {'url':'https://example.com\x01','token':'abc'}):
+            with self.assertRaises(ValueError):
                 validate_config(config)
 
     def test_no_redirect(self):

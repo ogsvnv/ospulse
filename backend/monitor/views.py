@@ -29,7 +29,7 @@ def ingest(request):
     metrics={}
     for k in ('cpu','ram','swap','disk','rx','tx','uptime','load'):
         v=d.get(k)
-        if type(v) not in (int,float) or not math.isfinite(v) or v<0 or (k in ('cpu','ram','swap','disk') and v>100): return Response({'error':k},status=400)
+        if type(v) not in (int,float) or v<0 or v>1e18 or not math.isfinite(v) or (k in ('cpu','ram','swap','disk') and v>100): return Response({'error':k},status=400)
         metrics[k]=v
     metrics['os']=str(d.get('os',''))[:128]
     with transaction.atomic():
