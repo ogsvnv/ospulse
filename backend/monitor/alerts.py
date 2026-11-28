@@ -43,7 +43,8 @@ def enqueue(problem, kind, settings, now):
     lines.append('Время (UTC): '+now.strftime('%d.%m.%Y %H:%M:%S'))
     link=settings.public_url.rstrip('/')+f'/servers/{problem.host_id}/' if settings.public_url else ''
     for recipient in settings.recipients:
-        if not matches(recipient,problem,kind):
+        recovery_only=(kind=='opened' and not recipient.get('opened',True) and matches(recipient,problem,'resolved'))
+        if not recovery_only and not matches(recipient,problem,kind):
             continue
         key=recipient_key(recipient)
         # Recovery is only delivered to recipients that were queued an opening.
@@ -51,7 +52,9 @@ def enqueue(problem, kind, settings, now):
             continue
         Notification.objects.get_or_create(problem=problem,kind=kind,recipient_key=key,defaults={
             'recipient':recipient['chat_id'],'thread_id':recipient.get('thread_id'),'text':'\n'.join(lines),
-            'link':link,'next_attempt':now})
+            'link':link,'next_attempt':now,
+            'state':'skipped' if recovery_only else 'pending',
+            'error':'Открытие отключено получателем' if recovery_only else ''})
 
 
 def key_for(rule,target):
@@ -118,10 +121,9 @@ def evaluate(host, settings, now):
 
 def scan_problems(now=None):
     now=now or timezone.now()
+    settings_row()
     for pk in Host.objects.filter(last_seen__isnull=False).values_list('pk',flat=True).iterator():
         with transaction.atomic():
-            settings=AlertSettings.objects.select_for_update().filter(pk=1).first()
-            if settings is None:
-                settings=settings_row()
+            settings=AlertSettings.objects.select_for_update().get(pk=1)
             host=Host.objects.select_for_update().filter(pk=pk).first()
             if host: evaluate(host,settings,now)
