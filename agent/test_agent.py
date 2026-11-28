@@ -42,7 +42,7 @@ class AgentTests(unittest.TestCase):
             self.assertNotIn('secret', output.getvalue())
 
     def test_invalid_config_types(self):
-        for config in (None, [], {'url':None,'token':'abc'}, {'url':'https://example.com\\x01','token':'abc'}):
+        for config in (None, [], {'url':None,'token':'abc'}, {'url':'https://example.com\\x01','token':'abc'}, {'url':'https://example.com\x01','token':'abc'}):
             with self.assertRaises(ValueError):
                 validate_config(config)
 
