@@ -6,13 +6,15 @@
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-server.sh | bash
 ```
-Требуются Git, Docker Compose, OpenSSL. Установщик спрашивает домен, создаёт секреты и запускает контейнеры. Настройте внешний HTTPS reverse proxy на 127.0.0.1:8080 (перезаписывайте X-Forwarded-Proto на https) и создайте администратора:
+Требуются Git, Docker Compose, OpenSSL. Установщик спрашивает домен, создаёт секреты и запускает контейнеры. Настройте внешний HTTPS reverse proxy на 127.0.0.1:18080 (перезаписывайте X-Forwarded-Proto на https) и создайте администратора:
 ```bash
 cd ~/ospulse
 docker compose exec backend python manage.py createsuperuser
 docker compose exec backend python manage.py add_host park
 ```
 Последняя команда выводит уникальный постоянный токен узла. Храните его в секрете. Вход: /admin/login/?next=/.
+
+Порт можно изменить в `.env` (`OSPULSE_PORT=18080`) и применить через `docker compose up -d`. Для существующих установок порт сохраняется при обновлении.
 
 ## Установка агента (Ubuntu/Debian)
 ```bash

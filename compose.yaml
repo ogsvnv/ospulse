@@ -22,7 +22,7 @@ services:
     restart: unless-stopped
   frontend:
     build: ./frontend
-    ports: ["127.0.0.1:${OSPULSE_PORT:-8080}:80"]
+    ports: ["127.0.0.1:${OSPULSE_PORT:-18080}:80"]
     depends_on: [backend]
     volumes: [static:/static:ro]
     restart: unless-stopped
