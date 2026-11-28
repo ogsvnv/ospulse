@@ -6,10 +6,12 @@ from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view,permission_classes,authentication_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from .models import Host,Sample
+from .models import Host,Sample,AvailabilityEvent
+from .history import history, PERIODS
+from .availability import observe_ingest
 from .versions import valid_agent_version
 def summary(h):
-    return {'id':h.pk,'name':h.name,'agent_version':h.agent_version,'last_seen':h.last_seen,'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest}
+    return {'id':h.pk,'name':h.name,'agent_version':h.agent_version,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest}
 @api_view(['GET'])
 def hosts(request): return Response([summary(h) for h in Host.objects.order_by('name')])
 @api_view(['GET'])
@@ -17,6 +19,20 @@ def detail(request,pk):
     h=get_object_or_404(Host,pk=pk)
     rows=Sample.objects.filter(host=h).order_by('-timestamp')[:120]
     return Response({**summary(h),'history':[{'time':s.timestamp,**s.metrics} for s in reversed(list(rows))]})
+@api_view(['GET'])
+def host_history(request,pk):
+    host=get_object_or_404(Host,pk=pk)
+    period=request.query_params.get('period','10m')
+    if period not in PERIODS:
+        return Response({'error':'Invalid period'},status=400)
+    return Response(history(host,period))
+
+@api_view(['GET'])
+def availability(request,pk):
+    host=get_object_or_404(Host,pk=pk)
+    events=list(AvailabilityEvent.objects.filter(host=host).order_by('-timestamp','-pk')[:200])
+    return Response([{'time':e.timestamp,'online':e.online} for e in reversed(events)])
+
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
@@ -39,7 +55,11 @@ def ingest(request):
     if 'agent_version' in d:
         updates['agent_version']=d['agent_version']
     with transaction.atomic():
-        if not Host.objects.filter(pk=h.pk,token_hash=h.token_hash,token_active=True).update(**updates):
+        locked=Host.objects.select_for_update().filter(pk=h.pk,token_hash=h.token_hash,token_active=True).first()
+        if locked is None:
             return Response(status=401)
+        updates['last_seen']=timezone.now()
+        observe_ingest(locked,updates['last_seen'])
+        Host.objects.filter(pk=h.pk).update(**updates)
         Sample.objects.create(host=h,metrics=metrics)
     return Response({'ok':True})
