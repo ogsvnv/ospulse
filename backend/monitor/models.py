@@ -19,3 +19,19 @@ class LoginAttempt(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     count = models.PositiveIntegerField(default=0)
     expires_at = models.DateTimeField(db_index=True)
+
+class Rollup(models.Model):
+    host = models.ForeignKey(Host, on_delete=models.CASCADE)
+    bucket = models.DateTimeField(db_index=True)
+    seconds = models.PositiveIntegerField()
+    stats = models.JSONField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['host','seconds','bucket'], name='monitor_rollup_unique')]
+
+
+class AvailabilityEvent(models.Model):
+    host = models.ForeignKey(Host, on_delete=models.CASCADE)
+    timestamp = models.DateTimeField()
+    online = models.BooleanField()
+    class Meta:
+        indexes = [models.Index(fields=['host','-timestamp'],name='monitor_event_host_time_idx')]
