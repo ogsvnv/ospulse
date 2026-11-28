@@ -6,7 +6,7 @@ from pathlib import Path
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch, MagicMock
-from ospulse_agent import validate_config, upload, NoRedirect, run
+from ospulse_agent import validate_config, upload, NoRedirect, run, VERSION
 
 
 class AgentTests(unittest.TestCase):
@@ -54,10 +54,13 @@ class AgentTests(unittest.TestCase):
         response = builder.return_value.open.return_value.__enter__.return_value
         response.status = 200
         response.read.return_value = b'{"ok": true}'
-        upload(dict(url="https://example.com", token="abc"), {"cpu": 1})
+        metrics = {"cpu": 1, "agent_version": "0.0.0"}
+        upload(dict(url="https://example.com", token="abc"), metrics)
         request = builder.return_value.open.call_args.args[0]
         self.assertEqual(request.full_url,"https://example.com/api/ingest/")
         self.assertEqual(request.get_header("Authorization"),"Bearer abc")
+        self.assertEqual(json.loads(request.data), {"cpu": 1, "agent_version": VERSION})
+        self.assertEqual(metrics["agent_version"], "0.0.0")
 
 
 if __name__ == "__main__":

@@ -7,8 +7,9 @@ from rest_framework.decorators import api_view,permission_classes,authentication
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from .models import Host,Sample
+from .versions import valid_agent_version
 def summary(h):
-    return {'id':h.pk,'name':h.name,'last_seen':h.last_seen,'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest}
+    return {'id':h.pk,'name':h.name,'agent_version':h.agent_version,'last_seen':h.last_seen,'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest}
 @api_view(['GET'])
 def hosts(request): return Response([summary(h) for h in Host.objects.order_by('name')])
 @api_view(['GET'])
@@ -26,14 +27,19 @@ def ingest(request):
     if not h: return Response(status=401)
     d=request.data
     if not isinstance(d,dict): return Response(status=400)
+    if 'agent_version' in d and not valid_agent_version(d['agent_version']):
+        return Response({'error':'agent_version','detail':'Expected a SemVer string (max 64 characters).'},status=400)
     metrics={}
     for k in ('cpu','ram','swap','disk','rx','tx','uptime','load'):
         v=d.get(k)
         if type(v) not in (int,float) or v<0 or v>1e18 or not math.isfinite(v) or (k in ('cpu','ram','swap','disk') and v>100): return Response({'error':k},status=400)
         metrics[k]=v
     metrics['os']=str(d.get('os',''))[:128]
+    updates={'latest':metrics,'last_seen':timezone.now()}
+    if 'agent_version' in d:
+        updates['agent_version']=d['agent_version']
     with transaction.atomic():
-        if not Host.objects.filter(pk=h.pk,token_hash=h.token_hash,token_active=True).update(latest=metrics,last_seen=timezone.now()):
+        if not Host.objects.filter(pk=h.pk,token_hash=h.token_hash,token_active=True).update(**updates):
             return Response(status=401)
         Sample.objects.create(host=h,metrics=metrics)
     return Response({'ok':True})

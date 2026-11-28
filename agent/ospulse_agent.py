@@ -39,7 +39,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def upload(config, metrics):
-    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps(metrics).encode(),
+    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps({**metrics, 'agent_version': VERSION}).encode(),
                                  {"Authorization": "Bearer " + config["token"], "Content-Type": "application/json"})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
         if response.status != 200 or json.load(response).get("ok") is not True:
