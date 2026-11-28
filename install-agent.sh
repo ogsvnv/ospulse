@@ -12,7 +12,7 @@ if [[ "${1:-}" == --version ]]; then
  echo "OSPulse Agent не установлен" >&2; exit 1
 fi
 if [[ "${1:-}" == --help ]]; then
- echo "Usage: ospulse-agent [--install|--update|--configure|--check|--status|--logs|--restart|--uninstall|--modules|--preview-menu|--version]"
+ echo "Usage: ospulse-agent [--install|--update|--update-all|--enable-all-modules|--configure|--check|--status|--logs|--restart|--uninstall|--modules|--preview-menu|--version]"
  exit 0
 fi
 (( $# <= 1 )) || exit 2
@@ -142,31 +142,30 @@ PYMODULE
 installed(){ [[ -f "$config" && -x "$app/venv/bin/python" ]]; }
 install_agent(){
  local mode=$1 tmp
- if [[ "$mode" == update ]]; then installed || { echo 'Агент не установлен'; return 1; }
+ if [[ "$mode" != install ]]; then installed || { echo 'Агент не установлен'; return 1; }
  else [[ ! -e "$config" ]] || { echo 'Агент уже настроен; используйте обновление'; return 1; }; fi
- apt-get update
- apt-get install -y python3 python3-venv git ca-certificates whiptail
+ if ! command -v git >/dev/null; then
+  apt-get update
+  apt-get install -y git ca-certificates
+ fi
  tmp=$(mktemp -d)
  (
  trap 'rm -rf -- "$tmp"' EXIT
- git clone --depth 1 "$repo" "$tmp/src"
- id ospulse >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin ospulse
- install -d -m 755 "$app"
- install -d -m 750 -o root -g ospulse /etc/ospulse
- python3 -m venv "$app/venv"
- "$app/venv/bin/pip" install -r "$tmp/src/agent/requirements.txt"
- install -m 644 "$tmp/src/agent/ospulse_agent.py" "$app/ospulse_agent.py"
- install -m 644 "$tmp/src/agent/monitor_modules.py" "$tmp/src/agent/docker_snapshot.py" "$app/"
- install -m 644 "$tmp/src/agent/ospulse-docker-snapshot.service" "$tmp/src/agent/ospulse-docker-snapshot.timer" /etc/systemd/system/
- # Do not enable the privileged collector automatically. Operator opt-in only.
- install -m 755 "$tmp/src/install-agent.sh" /usr/local/bin/ospulse-agent
- if [[ "$mode" == install ]]; then configure || exit 1; fi
- install -m 644 "$tmp/src/agent/ospulse-agent.service" "/etc/systemd/system/$unit"
- systemctl daemon-reload
- systemctl enable "$unit"
- systemctl restart "$unit"
- systemctl --no-pager status "$unit"
+ git clone --depth 1 --branch main "$repo" "$tmp/src"
+ # The fetched revision owns the installation procedure and payload manifest.
+ /bin/bash "$tmp/src/agent/apply-update.sh" "$mode"
+ if [[ "$mode" == install ]]; then
+  configure || exit 1
+  systemctl daemon-reload
+  systemctl enable "$unit"
+  systemctl restart "$unit"
+  systemctl --no-pager status "$unit"
+ fi
  )
+}
+enable_all_modules(){
+ installed || { echo 'Агент не установлен'; return 1; }
+ "$app/venv/bin/python" "$app/module_admin.py" --enable-all
 }
 check(){ installed && runuser -u ospulse -- "$app/venv/bin/python" "$app/ospulse_agent.py" --check; }
 uninstall(){
@@ -190,6 +189,8 @@ action(){
  case "$1" in
  --install) install_agent install ;;
  --update) install_agent update ;;
+ --update-all) install_agent update-all ;;
+ --enable-all-modules) enable_all_modules ;;
  --configure) installed && configure && systemctl restart "$unit" ;;
  --check) check ;;
  --status) systemctl --no-pager status "$unit" ;;
@@ -202,9 +203,9 @@ action(){
 }
 choose_menu(){
  if $dialog; then
-  dialog_run --title 'OSPulse Agent Installer' --menu "Узел: $(hostname)" 22 76 10 1 'Установить агент' 2 'Обновить агент' 3 'Изменить конфигурацию' 4 'Проверить подключение' 5 'Статус агента' 6 'Просмотр журнала' 7 'Перезапустить агент' 8 'Удалить агент' 9 'Модули мониторинга' 0 'Выход'
+  dialog_run --title 'OSPulse Agent Installer' --menu "Узел: $(hostname)" 24 76 12 1 'Установить агент' 2 'Обновить агент' 3 'Изменить конфигурацию' 4 'Проверить подключение' 5 'Статус агента' 6 'Просмотр журнала' 7 'Перезапустить агент' 8 'Удалить агент' 9 'Модули мониторинга' 10 'Включить все модули' 11 'Обновить и включить все модули' 0 'Выход'
  else
-  printf '%s\n' '1 Установка | 2 Обновление | 3 Настройки | 4 Диагностика' '5 Статус | 6 Журнал | 7 Перезапуск | 8 Удаление | 9 Модули | 0 Выход' >&8
+  printf '%s\n' '1 Установка | 2 Обновление | 3 Настройки | 4 Диагностика' '5 Статус | 6 Журнал | 7 Перезапуск | 8 Удаление | 9 Модули | 10 Включить все | 11 Обновить и включить все | 0 Выход' >&8
   printf 'Выбор: ' >&8
   local choice
   read -r choice <&8 || return 1
@@ -226,7 +227,7 @@ fi
 while true; do
  choice=$(choose_menu) || exit 0
  case "$choice" in
-  1) cmd=--install;; 2) cmd=--update;; 3) cmd=--configure;; 4) cmd=--check;; 5) cmd=--status;; 6) cmd=--logs;; 7) cmd=--restart;; 8) cmd=--uninstall;; 9) cmd=--modules;; 0) exit 0;; *) continue;;
+  1) cmd=--install;; 2) cmd=--update;; 3) cmd=--configure;; 4) cmd=--check;; 5) cmd=--status;; 6) cmd=--logs;; 7) cmd=--restart;; 8) cmd=--uninstall;; 9) cmd=--modules;; 10) cmd=--enable-all-modules;; 11) cmd=--update-all;; 0) exit 0;; *) continue;;
  esac
  # Run the operation in a separate shell so errexit remains active.
  set +e
