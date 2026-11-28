@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from functools import lru_cache
 import psutil
+from monitor_modules import ModuleMonitor
 
 VERSION = "0.1.1"
 
@@ -137,27 +138,33 @@ def run(check=False):
     old, started = (psutil.net_io_counters(),psutil.net_io_counters(pernic=True,nowrap=False)), time.monotonic()
     failed = False
     psutil.cpu_percent()
-    while True:
-        time.sleep(1 if check else config["interval"])
-        metrics, old, started = collect(old, started)
-        try:
-            upload(config, metrics)
-            if failed:
-                print("Upload recovered", flush=True)
-                failed = False
-            if check:
-                print("HTTPS and host token: OK (sample submitted)")
-                return 0
-        except urllib.error.HTTPError as exc:
-            failed = True
-            print("Upload failed: HTTP", exc.code, flush=True)
-            if check:
-                return 1
-        except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
-            failed = True
-            print("Upload failed:", type(exc).__name__, flush=True)
-            if check:
-                return 1
+    monitor = ModuleMonitor()
+    monitor.start()
+    try:
+        while True:
+            time.sleep(1 if check else config["interval"])
+            metrics, old, started = collect(old, started)
+            try:
+                upload(config, {**metrics, 'modules': monitor.snapshot()})
+                if failed:
+                    print("Upload recovered", flush=True)
+                    failed = False
+                if check:
+                    print("HTTPS and host token: OK (sample submitted)")
+                    return 0
+            except urllib.error.HTTPError as exc:
+                failed = True
+                print("Upload failed: HTTP", exc.code, flush=True)
+                if check:
+                    return 1
+            except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
+                failed = True
+                print("Upload failed:", type(exc).__name__, flush=True)
+                if check:
+                    return 1
+
+    finally:
+        monitor.close()
 
 
 if __name__ == "__main__":

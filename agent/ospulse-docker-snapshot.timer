@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh OSPulse Docker inventory
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=ospulse-docker-snapshot.service
+[Install]
+WantedBy=timers.target
