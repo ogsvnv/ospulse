@@ -13,3 +13,8 @@ class Sample(models.Model):
     metrics=models.JSONField()
     class Meta:
         indexes=[models.Index(fields=['host','-timestamp'])]
+
+class LoginAttempt(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    count = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)
