@@ -18,7 +18,7 @@ jobs:
       - run: pip install pexpect
       - run: python -m unittest discover -s agent -v
       - run: python -m compileall -q agent backend
-      - run: bash -n install-agent.sh && bash -n install-server.sh
+      - run: bash -n install-agent.sh && bash -n agent/apply-update.sh && bash -n install-server.sh
   postgres:
     runs-on: ubuntu-latest
     services:
