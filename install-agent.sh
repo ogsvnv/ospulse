@@ -16,6 +16,16 @@ if ! $preview; then
  [[ $EUID -eq 0 ]] || { echo 'Run via sudo bash or sudo ospulse-agent'; exit 1; }
 fi
 
+# sudo use_pty may allocate a separate controlling terminal while stdin is
+# a pipe. In this case keystrokes on the caller's terminal are not relayed.
+# Do not attempt to bypass sudo's terminal policy or wait for inaccessible input.
+if [[ -n "${SUDO_USER:-}" && ! -t 0 ]]; then
+ echo 'Интерактивный запуск через curl | sudo bash не поддерживается: sudo может не передавать нажатия клавиш.' >&2
+ echo 'Скачайте установщик и запустите его отдельной командой:' >&2
+ echo 'curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-agent.sh -o ospulse-install-agent.sh && sudo bash ospulse-install-agent.sh' >&2
+ exit 2
+fi
+
 # Read the script from its original stdin (possibly a pipe), but use one
 # bidirectional controlling terminal for *all* interactive input/output.
 if ! { exec 8<>/dev/tty; } 2>/dev/null; then
