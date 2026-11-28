@@ -4,11 +4,12 @@
     import {redirectToLogin} from '$lib/auth.js';
     import {agentVersionLabel} from '$lib/agent-version.js';
     import {poll,periods,percent,speed,bytes,uptime,statusLabel} from '$lib/monitoring.js';
+    import ModulesPanel from '$lib/ModulesPanel.svelte';
     import MetricChart from '$lib/MetricChart.svelte';
     let host=$state<any>(null), graph=$state<any>(null), events=$state<any[]>([]), error=$state(''), tab=$state('Обзор'), period=$state('10m');
     let runner:{trigger:()=>void,stop:()=>void}|undefined;
     let loadedPeriod=$state('');
-    const tabs=['Обзор','Ресурсы','Сеть','Диски','Доступность','Инструменты'];
+    const tabs=['Обзор','Ресурсы','Сеть','Диски','Модули','Доступность','Инструменты'];
     const charts=[['cpu','CPU','%'],['ram','RAM','%'],['swap','Swap','%'],['disk','Диск /','%'],['load','Load Average',''],['rx','Входящий трафик','Мбит/с'],['tx','Исходящий трафик','Мбит/с']];
     async function get(url:string){
         const response=await fetch(url,{cache:'no-store'});
@@ -47,6 +48,8 @@
     <nav>{#each tabs as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>
     {#if tab==='Инструменты'}
         <div class="card"><h2>Инструменты управления</h2><p>Удалённое управление пока не реализовано.</p></div>
+    {:else if tab==='Модули'}
+        <ModulesPanel modules={host.metrics.modules} online={host.online}/>
     {:else if tab==='Доступность'}
         <section class="card"><h2>Последние 200 переходов</h2>
             {#if !events.length}<p class="muted">Нет зарегистрированных событий.</p>{/if}
