@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.urls import path
-from monitor import views, token_views, auth_views
+from monitor import views, token_views, auth_views, alert_views
 urlpatterns=[path('admin/',admin.site.urls),path('api/hosts/',views.hosts),path('api/hosts/<int:pk>/',views.detail),path('api/ingest/',views.ingest),
     path('api/hosts/<int:pk>/history/',views.host_history),
     path('api/hosts/<int:pk>/availability/',views.availability),
@@ -10,4 +10,9 @@ urlpatterns=[path('admin/',admin.site.urls),path('api/hosts/',views.hosts),path(
     path('api/api-tokens/access/',token_views.capability),
     path('api/api-tokens/',token_views.tokens),
     path('api/api-tokens/<int:pk>/<str:action>/',token_views.token_action),
+    path('api/alerts/config/',alert_views.configuration),
+    path('api/alerts/problems/',alert_views.problems),
+    path('api/alerts/problems/<int:pk>/acknowledge/',alert_views.acknowledge),
+    path('api/alerts/notifications/',alert_views.notifications),
+    path('api/alerts/test/',alert_views.test_notification),
 ]
