@@ -22,7 +22,7 @@ def validate_config(config):
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
         raise ValueError("Expected HTTPS server origin")
-    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+    if "\\" in url or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
         raise ValueError("Invalid URL")
     token = config.get("token", "")
     if not isinstance(token, str) or not 1 <= len(token) <= 249 or not token.isascii() or any(c.isspace() or ord(c) < 33 for c in token):
