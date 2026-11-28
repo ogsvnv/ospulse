@@ -91,7 +91,7 @@ def history(host, period, now=None):
         # 10m and 1h are within minimum raw retention. Longer periods use
         # only one rollup resolution, never both, to avoid double counting.
         if step >= 300:
-            for ts,stats in Rollup.objects.filter(host=host,seconds=300,bucket__gte=start,bucket__lte=now).values_list('bucket','stats').iterator(chunk_size=1000):
+            for ts,stats in Rollup.objects.filter(host=host,seconds=60 if period in ('24h','7d') else 300,bucket__gte=start,bucket__lte=now).values_list('bucket','stats').iterator(chunk_size=1000):
                 merge(groups[bucket_time(ts,step)],stats)
     points=[]
     for ts,stats in sorted(groups.items()):
