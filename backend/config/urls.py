@@ -1,7 +1,10 @@
 from django.contrib import admin
 from django.urls import path
-from monitor import views, token_views
+from monitor import views, token_views, auth_views
 urlpatterns=[path('admin/',admin.site.urls),path('api/hosts/',views.hosts),path('api/hosts/<int:pk>/',views.detail),path('api/ingest/',views.ingest),
+    path('api/auth/session/',auth_views.session),
+    path('api/auth/login/',auth_views.sign_in),
+    path('api/auth/logout/',auth_views.sign_out),
     path('api/api-tokens/access/',token_views.capability),
     path('api/api-tokens/',token_views.tokens),
     path('api/api-tokens/<int:pk>/<str:action>/',token_views.token_action),

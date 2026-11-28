@@ -67,7 +67,7 @@
 <p class="muted">Управление индивидуальными токенами подключения агентов.</p>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 {#if !allowed && !busy}
-    <a href="/admin/login/?next=/api-tokens/">Войти как администратор</a>
+    <p class="muted">Для управления токенами необходима учётная запись суперпользователя.</p>
 {/if}
 {#if allowed}
     <form class="card create" onsubmit={createToken}>
