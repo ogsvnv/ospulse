@@ -6,6 +6,7 @@ class Host(models.Model):
     token_created_at=models.DateTimeField(null=True,blank=True)
     agent_version=models.CharField(max_length=64,null=True,blank=True)
     last_seen=models.DateTimeField(null=True,blank=True)
+    inventory=models.JSONField(default=dict,blank=True)
     latest=models.JSONField(default=dict,blank=True)
     def __str__(self): return self.name
 class Sample(models.Model):
