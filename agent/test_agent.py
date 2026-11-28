@@ -6,7 +6,7 @@ from pathlib import Path
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch, MagicMock
-from ospulse_agent import validate_config, upload, NoRedirect, run, VERSION
+from ospulse_agent import validate_config, upload, NoRedirect, run, VERSION, interface_metrics
 
 
 class AgentTests(unittest.TestCase):
@@ -45,6 +45,16 @@ class AgentTests(unittest.TestCase):
         for config in (None, [], {'url':None,'token':'abc'}, {'url':'https://example.com\\x01','token':'abc'}, {'url':'https://example.com\x01','token':'abc'}):
             with self.assertRaises(ValueError):
                 validate_config(config)
+
+    @patch('ospulse_agent.psutil.net_if_stats', return_value={})
+    def test_interface_reset_and_new_interface(self, _):
+        from types import SimpleNamespace
+        def counters(rx, tx):
+            return SimpleNamespace(bytes_recv=rx, bytes_sent=tx, errin=0, errout=0)
+        rows=interface_metrics({'eth0':counters(100,50)}, {'eth0':counters(50,70),'eth1':counters(100,50)}, 2)
+        self.assertIsNone(rows[0]['rx'])
+        self.assertEqual(rows[0]['tx'],10)
+        self.assertIsNone(rows[1]['rx'])
 
     def test_no_redirect(self):
         self.assertIsNone(NoRedirect().redirect_request(None,None,302,"",{}, "https://other.example"))
