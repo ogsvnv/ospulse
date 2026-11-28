@@ -11,7 +11,7 @@
     let issued = $state<{name:string;token:string}|null>(null);
     let copied = $state(false);
     let origin = $state('');
-    const installer = 'curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-agent.sh | sudo bash';
+    const installer = 'curl -fsSL https://raw.githubusercontent.com/ogsvnv/ospulse/main/install-agent.sh -o ospulse-install-agent.sh && sudo bash ospulse-install-agent.sh';
 
     async function refresh() {
         rows = await tokenRequest();
