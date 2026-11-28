@@ -5,6 +5,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
     dependencies = [('monitor', '0004_host_agent_version')]
     operations = [
+        migrations.AddField(model_name='host',name='inventory',field=models.JSONField(default=dict,blank=True)),
         migrations.CreateModel(name='Rollup', fields=[
             ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('bucket', models.DateTimeField(db_index=True)),
