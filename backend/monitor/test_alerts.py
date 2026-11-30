@@ -80,7 +80,7 @@ class AlertsTests(TestCase):
             modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6}]},
                      'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]}})
         rows=list(observations(self.host,self.now))
-        self.assertEqual({row[0] for row in rows},set(SPECS))
+        self.assertEqual({row[0] for row in rows},{key for key in SPECS if not key.startswith('website_')})
         self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
         for key,rule in defaults().items():
             self.assertEqual(classify(key,rule,rule['threshold']),'bad')

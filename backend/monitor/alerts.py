@@ -15,8 +15,10 @@ def recipient_key(recipient):
 
 
 def matches(recipient, problem, kind):
-    return (recipient.get('enabled',True) and recipient.get(kind,True)
-            and (not recipient.get('hosts') or problem.host_id in recipient['hosts'])
+    delivery_flag = 'opened' if kind.startswith('update') else kind
+    hosts = (problem.evidence.get('hosts',[]) if problem.rule=='website_group' else [problem.host_id])
+    return (recipient.get('enabled',True) and recipient.get(delivery_flag,True)
+            and (not recipient.get('hosts') or any(h in recipient['hosts'] for h in hosts))
             and (not recipient.get('rules') or problem.rule in recipient['rules'])
             and SEVERITIES.index(problem.severity)>=SEVERITIES.index(recipient.get('severity','info')))
 
@@ -32,16 +34,26 @@ def enqueue(problem, kind, settings, now):
     if not settings.enabled or not settings.token_encrypted:
         return
     title = '🔴 OSPulse — ПРОБЛЕМА' if kind=='opened' else '🟢 OSPulse — ВОССТАНОВЛЕНИЕ'
-    lines = [title, '', 'Сервер: '+problem.host.name, 'Проблема: '+problem.title,
+    if kind.startswith('update'):
+        title = 'OSPulse — обновление общего инцидента'
+    lines = [title, '', 'Сервер: '+(problem.host.name if problem.host_id else 'без привязки'), 'Проблема: '+problem.title,
              'Важность: '+problem.severity]
     if problem.target: lines.append('Объект: '+problem.target)
-    lines += ['Значение: '+display_value(problem.value,problem.rule),
+    if problem.rule.startswith('website_'):
+        ev = problem.evidence
+        lines += [ev.get('origin',''), ', '.join(ev.get('sites',[]))]
+        for p in ev.get('points',[]):
+            lines.append(f"{p['source']} · {p['error'] or 'OK'} · HTTP {p['http'] or '—'} · {p['ms'] if p['ms'] is not None else '—'} мс")
+    else:
+        lines += ['Значение: '+display_value(problem.value,problem.rule),
               'Порог: '+display_value(problem.threshold,problem.rule)]
     if kind=='resolved' and problem.opened_at:
         seconds=max(0,int((now-problem.opened_at).total_seconds()))
         lines.append(f'Длительность: {seconds//3600} ч. {seconds%3600//60} мин. {seconds%60} сек.')
     lines.append('Время (UTC): '+now.strftime('%d.%m.%Y %H:%M:%S'))
     link=settings.public_url.rstrip('/')+f'/servers/{problem.host_id}/' if settings.public_url else ''
+    if settings.public_url and problem.rule.startswith('website_'):
+        link=settings.public_url.rstrip('/')+'/sites/?log=1&cycle='+str(problem.evidence.get('cycle',''))
     for recipient in settings.recipients:
         recovery_only=(kind=='opened' and not recipient.get('opened',True) and matches(recipient,problem,'resolved'))
         if not recovery_only and not matches(recipient,problem,kind):
@@ -51,7 +63,7 @@ def enqueue(problem, kind, settings, now):
         if kind=='resolved' and not Notification.objects.filter(problem=problem,kind='opened',recipient_key=key).exists():
             continue
         Notification.objects.get_or_create(problem=problem,kind=kind,recipient_key=key,defaults={
-            'recipient':recipient['chat_id'],'thread_id':recipient.get('thread_id'),'text':'\n'.join(lines),
+            'recipient':recipient['chat_id'],'thread_id':recipient.get('thread_id'),'text':'\n'.join(lines)[:4000],
             'link':link,'next_attempt':now,
             'state':'skipped' if recovery_only else 'pending',
             'error':'Открытие отключено получателем' if recovery_only else ''})
@@ -63,7 +75,7 @@ def key_for(rule,target):
 
 def evaluate(host, settings, now):
     rules=effective_rules(settings,host.pk)
-    live={p.key:p for p in Problem.objects.filter(host=host,state__in=['pending','active'])}
+    live={p.key:p for p in Problem.objects.exclude(rule__startswith='website_').filter(host=host,state__in=['pending','active'])}
     seen=set()
     for rule_id,target,value,observed in observations(host,now):
         rule=rules[rule_id]

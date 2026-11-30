@@ -11,7 +11,7 @@ from pathlib import Path
 DIRECTORY = Path('/run/ospulse-docker')
 DOCKER = ['/usr/bin/docker', '--host', 'unix:///var/run/docker.sock']
 MAX = 48
-FORMAT = '{"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},"started_at":{{json .State.StartedAt}},"restarts":{{json .RestartCount}}}'
+FORMAT = '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},"started_at":{{json .State.StartedAt}},"restarts":{{json .RestartCount}}}'
 
 
 def command(args):
@@ -29,9 +29,9 @@ def collect():
     rows = []
     for line in output.splitlines():
         item = json.loads(line)
-        if set(item) != {'name','image','state','health','started_at','restarts'}:
+        if set(item) != {'id','name','image','state','health','started_at','restarts'}:
             raise ValueError('Invalid inventory')
-        for key in ('name','image','state','health','started_at'):
+        for key in ('id','name','image','state','health','started_at'):
             value = item[key]
             if value is not None and not isinstance(value, str):
                 raise ValueError('Invalid field')

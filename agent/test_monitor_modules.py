@@ -47,7 +47,7 @@ class ModuleTests(unittest.TestCase):
 
     @patch('docker_snapshot.command')
     def test_docker_fixed_format_only(self, command):
-        command.side_effect=['123456789abc\n',json.dumps({'name':'/web','image':'nginx','state':'running','health':None,'started_at':'2026-01-01T00:00:00Z','restarts':0})+'\n']
+        command.side_effect=['123456789abc\n',json.dumps({'id':'a'*64,'name':'/web','image':'nginx','state':'running','health':None,'started_at':'2026-01-01T00:00:00Z','restarts':0})+'\n']
         self.assertEqual(docker_snapshot.collect()[0]['name'],'web')
         args=command.call_args.args[0]
         self.assertEqual(args[:2],['inspect','--type'])

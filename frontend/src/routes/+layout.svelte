@@ -6,15 +6,16 @@ import {page} from '$app/state';
 import {getSession, signOut, redirectToLogin} from '$lib/auth.js';
 let {children}=$props();
 let isLogin=$derived(page.url.pathname.replace(/\/$/,'')==='/login');
+let isPublic=$derived(page.url.pathname.replace(/\/$/,'')==='/status');
 let session=$state<any>(null), error=$state(''), busy=$state(false);
 let mounted=true;
 let refreshSeconds=$state(5);
 
 async function verify(){
-    if (isLogin) return;
+    if (isLogin || isPublic) return;
     try {
         const result=await getSession();
-        if(!mounted || isLogin) return;
+        if(!mounted || isLogin || isPublic) return;
         if(!result.authenticated){session=null;redirectToLogin();return}
         session=result;error='';
     }catch(e){if(mounted)error=e instanceof Error?e.message:'Сервис авторизации недоступен.'}
@@ -37,7 +38,7 @@ async function exit(){
     finally{busy=false}
 }
 </script>
-{#if isLogin}
+{#if isLogin || isPublic}
     {@render children()}
 {:else if session?.authenticated}
     <header><a href="/">◉ OSPulse <small class="muted">v{pkg.version}</small></a><nav><a href="/">Серверы</a><a href="/sites/">Сайты</a><a href="/alerts/">Проблемы и уведомления</a>{#if session.can_manage_tokens}<a href="/api-tokens/">API Token</a>{/if}<a href="/admin/">Администрирование</a><label class="refresh-setting">Обновление <select bind:value={refreshSeconds} onchange={()=>setIntervalPreference(refreshSeconds)}>{#each intervals as seconds}<option value={seconds}>{seconds} сек.</option>{/each}</select></label><span class="muted">{session.username}</span><button onclick={exit} disabled={busy}>Выйти</button></nav></header>

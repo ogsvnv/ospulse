@@ -46,7 +46,7 @@ def send(token, proxy, notice):
     payload={'chat_id':notice.recipient,'text':notice.text,'disable_web_page_preview':True}
     if notice.thread_id: payload['message_thread_id']=notice.thread_id
     if notice.link:
-        payload['reply_markup']={'inline_keyboard':[[{'text':'Открыть сервер','url':notice.link}]]}
+        payload['reply_markup']={'inline_keyboard':[[{'text':'Журнал проверок' if '/sites/' in notice.link else 'Открыть сервер','url':notice.link}]]}
     try:
         with requests.Session() as session:
             session.trust_env=False
@@ -95,11 +95,22 @@ def claim(now):
             if notice.problem_id and not matches(allowed[notice.recipient_key],notice.problem,notice.kind):
                 notice.state='skipped';notice.error='Фильтр получателя изменён'
                 notice.save(update_fields=['state','error']);continue
-            if notice.kind=='resolved':
+            if notice.problem_id and notice.problem.rule.startswith('website_'):
+                from .websites.incidents import muted
+                if muted(notice.problem,now):
+                    notice.next_attempt=now+timedelta(seconds=30)
+                    notice.save(update_fields=['next_attempt'])
+                    continue
+                if notice.kind=='opened' and notice.problem.state!='active':
+                    notice.state='skipped'
+                    notice.error='Инцидент уже завершён'
+                    notice.save(update_fields=['state','error'])
+                    continue
+            if notice.kind=='resolved' or notice.kind.startswith('update'):
                 previous=Notification.objects.filter(problem=notice.problem,kind='opened',recipient_key=notice.recipient_key).first()
                 if previous and previous.state in ('pending','retry','sending'):
                     continue
-                if not previous or (previous.state!='sent' and not (previous.state=='skipped' and previous.error=='Открытие отключено получателем')):
+                if not previous or (previous.state!='sent' and not (notice.problem and not notice.problem.rule.startswith('website_') and previous.state=='skipped' and previous.error=='Открытие отключено получателем')):
                     notice.state='skipped';notice.error='Первичное уведомление не доставлено'
                     notice.save(update_fields=['state','error']);continue
             notice.state='sending'
