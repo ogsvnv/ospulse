@@ -92,7 +92,7 @@ def docker_metrics(enabled, path=DOCKER_SNAPSHOT):
             if not isinstance(row, dict):
                 raise ValueError
             item = {key: text(row.get(key, ''), 256 if key == 'image' else 128)
-                    for key in ('name', 'image', 'state', 'health', 'started_at')}
+                    for key in ('id', 'name', 'image', 'state', 'health', 'started_at')}
             restarts = row.get('restarts')
             item['restarts'] = restarts if type(restarts) is int and 0 <= restarts <= 10**15 else None
             clean.append(item)

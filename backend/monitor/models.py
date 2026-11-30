@@ -50,7 +50,12 @@ class AlertSettings(models.Model):
 
 
 class Problem(models.Model):
-    host = models.ForeignKey(Host, on_delete=models.CASCADE)
+    site = models.ForeignKey('Website', on_delete=models.CASCADE, null=True, blank=True)
+    probe = models.BigIntegerField(null=True, blank=True)
+    parent = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='children')
+    evidence = models.JSONField(default=dict, blank=True)
+    streak = models.PositiveIntegerField(default=0)
+    host = models.ForeignKey(Host, on_delete=models.CASCADE, null=True, blank=True)
     key = models.CharField(max_length=64)
     rule = models.CharField(max_length=64)
     target = models.CharField(max_length=256, blank=True, default='')
@@ -67,7 +72,8 @@ class Problem(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['host','key'],
-            condition=models.Q(state__in=['pending','active']), name='monitor_live_problem_unique')]
+            condition=models.Q(state__in=['pending','active']), name='monitor_live_problem_unique'),
+            models.UniqueConstraint(fields=['key'], condition=models.Q(rule__startswith='website_',state__in=['pending','active']), name='website_live_problem_unique')]
         indexes = [models.Index(fields=['state','-since'], name='monitor_problem_state_idx')]
 
 
@@ -92,4 +98,4 @@ class Notification(models.Model):
         indexes = [models.Index(fields=['state','next_attempt'], name='monitor_notice_due_idx')]
 
 # Register the website domain with the existing monitor app and migration chain.
-from .websites.models import Website, WebsiteAudit, WebsiteJob, WebsiteSpan, CheckCycle
+from .websites.models import Website, WebsiteAudit, WebsiteJob, WebsiteSpan, CheckCycle, WebsiteSettings, MaintenanceWindow, WebsiteDependency

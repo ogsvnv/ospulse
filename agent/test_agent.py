@@ -75,3 +75,16 @@ class AgentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebsiteClientTests(unittest.TestCase):
+    def test_policy_and_expiry_checked_locally(self):
+        import uuid
+        import time
+        from website_client import process
+        job={'id':str(uuid.uuid4()),'lease':str(uuid.uuid4()),'expires':time.time()+30,
+             'spec':dict(url='https://example.com',timeout=2,codes=[[200,299]],redirects=1,text='',tool='http')}
+        self.assertEqual(process(job,['other.example'])['result']['error'],'policy_blocked')
+        self.assertIsNone(process({**job,'expires':0},['example.com']))
+        with self.assertRaises(ValueError):
+            process({**job,'command':'unused'},['example.com'])

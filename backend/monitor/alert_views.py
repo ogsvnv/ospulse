@@ -114,7 +114,7 @@ def problems(request):
     if state in ('active','resolved','cancelled'):qs=qs.filter(state=state)
     host=request.query_params.get('host')
     if host and host.isdigit() and len(host)<19:qs=qs.filter(host_id=int(host))
-    return Response([{'id':p.pk,'host_id':p.host_id,'host':p.host.name,'rule':p.rule,'target':p.target,
+    return Response([{'id':p.pk,'host_id':p.host_id,'host':p.host.name if p.host_id else '', 'site':p.site_id, 'parent':p.parent_id, 'evidence':p.evidence,'rule':p.rule,'target':p.target,
                       'title':p.title,'severity':p.severity,'state':p.state,'value':p.value,'threshold':p.threshold,
                       'unit':SPECS.get(p.rule,('', ''))[1],'since':p.since,'opened_at':p.opened_at,
                       'resolved_at':p.resolved_at,'last_observed':p.last_observed,'acknowledged_at':p.acknowledged_at}
@@ -139,7 +139,7 @@ def notifications(request):
     if host and host.isdigit() and len(host)<19:qs=qs.filter(problem__host_id=int(host))
     recipient=request.query_params.get('recipient')
     if recipient:qs=qs.filter(recipient=recipient[:64])
-    return Response([{'id':n.pk,'host':n.problem.host.name if n.problem else '', 'kind':n.kind,
+    return Response([{'id':n.pk,'host':n.problem.host.name if n.problem and n.problem.host_id else '', 'kind':n.kind,
                       'recipient':n.recipient,'state':n.state,'attempts':n.attempts,'created_at':n.created_at,
                       'next_attempt':n.next_attempt,'sent_at':n.sent_at,'error':n.error}
                      for n in qs[:500]])

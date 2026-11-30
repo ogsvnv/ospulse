@@ -29,7 +29,7 @@
             error='';
         }catch{error='Не удалось обновить данные сервера'}
     }
-    onMount(()=>{runner=poll(refresh);return()=>runner?.stop()});
+    onMount(()=>{if(page.url.searchParams.has('object'))tab='Модули';runner=poll(refresh);return()=>runner?.stop()});
     function selectPeriod(value:string){if(period!==value){period=value;runner?.trigger()}}
     function outage(index:number){
         const event=events[index],next=events[index+1];
@@ -52,7 +52,7 @@
     {:else if tab==='Инструменты'}
         <div class="card"><h2>Инструменты управления</h2><p>Удалённое управление пока не реализовано.</p></div>
     {:else if tab==='Модули'}
-        <ModulesPanel modules={host.metrics.modules} online={host.online}/>
+        <ModulesPanel focusKey={page.url.searchParams.get('object')||''} modules={host.metrics.modules} online={host.online}/>
     {:else if tab==='Доступность'}
         <section class="card"><h2>Последние 200 переходов</h2>
             {#if !events.length}<p class="muted">Нет зарегистрированных событий.</p>{/if}

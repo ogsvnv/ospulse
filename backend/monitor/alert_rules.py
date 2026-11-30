@@ -30,7 +30,13 @@ SPECS = {
     'systemd_restarts': ('Перезапуски systemd (счётчик)', '', 5, 0, 30, False, 'warning', 'high'),
     'module_unavailable': ('Модуль мониторинга недоступен', '', 1, 0, 120, False, 'warning', 'high'),
 }
-BINARY = {'offline', 'interface_down', 'docker_stopped', 'docker_health', 'systemd_failed', 'systemd_inactive', 'module_unavailable'}
+WEBSITE_RULES = {'outage':'Сайт недоступен со всех точек','partial':'Частичная недоступность сайта',
+                 'point':'Ошибка проверки сайта','source':'Точка проверки недоступна','slow':'Медленный ответ сайта',
+                 'tls':'Проблема сертификата TLS','sla':'Исчерпан бюджет простоя','group':'Общий инцидент сайтов'}
+for name,label in WEBSITE_RULES.items():
+    severity='critical' if name in ('outage','point','group') else 'warning'
+    SPECS['website_'+name]=(label,'',1,0,0,True,severity,'high')
+BINARY = {'website_'+name for name in WEBSITE_RULES} | {'offline', 'interface_down', 'docker_stopped', 'docker_health', 'systemd_failed', 'systemd_inactive', 'module_unavailable'}
 TARGET_REQUIRED = {'interface_down','docker_stopped','systemd_inactive','module_unavailable'}
 
 

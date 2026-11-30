@@ -48,6 +48,7 @@
             if(!session.authenticated){redirectToLogin();return}
             csrf=session.csrf_token;admin=!!session.can_manage_tokens;
             if(admin)config=await api('config/');
+            if(new URLSearchParams(location.search).has('problem'))problemState='';
             await refresh();
         }catch(e){error=e instanceof Error?e.message:'Ошибка загрузки'}
     }
@@ -93,9 +94,9 @@
     {#if !problems.length}<p class="muted">Нет проблем с выбранным статусом.</p>{/if}
     <div class="grid">
         {#each problems as p (p.id)}
-            <section class="card problem">
+            <section class="card problem" class:focus={String(p.id)===new URLSearchParams(location.search).get('problem')}>
                 <small class={p.state==='active'?'offline':'muted'}>{p.state==='active'?'● Активна':p.state==='resolved'?'● Восстановление':'● Отменена'} · {p.severity}</small>
-                <h3>{p.title}</h3><a href={'/servers/'+p.host_id+'/'}>🖥 {p.host}</a>{#if p.target}<p>{p.target}</p>{/if}
+                <h3>{p.title}</h3>{#if p.host_id}<a href={'/servers/'+p.host_id+'/'}>🖥 {p.host}</a>{/if} {#if p.evidence?.cycle}<a href={'/sites/?log=1&cycle='+p.evidence.cycle}>Журнал цикла</a>{/if}{#if p.target}<p>{p.target}</p>{/if}
                 <p>Значение: {value(p.value)} {p.unit} · Порог: {value(p.threshold)} {p.unit}</p>
                 <p class="muted">Начало: {date(p.opened_at)} · Длительность: {duration(p)}<br/>Последнее наблюдение: {date(p.last_observed)}</p>
                 {#if admin&&p.state==='active'&&!p.acknowledged_at}<button onclick={()=>ack(p.id)}>Подтвердить</button>{:else if p.acknowledged_at}<small class="muted">Подтверждена: {date(p.acknowledged_at)}</small>{/if}
@@ -175,4 +176,4 @@
 {/if}
 <style>
 .tabs,.filters{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0;align-items:center}.active{background:#1765ad}.rule,.notice{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #293b53;padding:14px 0}.rule>div{flex:1 1 200px}.rule small{display:block;margin:4px 0}.rule label{font-size:13px}.rule input:not([type=checkbox]){width:120px}.fields{margin:12px 0}.fields label{display:grid;gap:6px}.recipient{padding:14px 0;border-top:1px solid #293b53}.recipient>label{margin-right:12px}.problem h3{margin:8px 0}.problem a{text-decoration:underline}.notice>*{overflow-wrap:anywhere}input:not([type=checkbox]),select{max-width:100%;background:#102034;color:#e3eaf5;border:1px solid #405672;border-radius:6px;padding:8px}button{margin:3px}label{line-height:1.6}section{overflow-wrap:anywhere}
-</style>
+.focus{outline:2px solid #65bdff}</style>

@@ -51,6 +51,7 @@ jobs:
       - run: python backend/manage.py makemigrations --check --dry-run
       - run: python backend/manage.py monitor_maintenance --once
       - run: python backend/manage.py monitor_notifications --once
+      - run: python backend/manage.py website_checks --once
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -64,6 +65,11 @@ jobs:
       - run: npm install
       - run: npm test
       - run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r ../backend/requirements.txt playwright
+      - run: python ../scripts/test-website-ui.py
       - run: test -s build/favicon.svg && grep -q 'favicon.svg' build/index.html
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

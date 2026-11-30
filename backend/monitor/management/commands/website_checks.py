@@ -11,19 +11,19 @@ from website_probe import execute
 def local_job(task):
     close_old_connections()
     try:
-        hosts = os.getenv('OSPULSE_WEBSITE_HOSTS','').split(',')
+        hosts = os.getenv("OSPULSE_WEBSITE_HOSTS", "").split(",")
         allowed = [h.strip().lower() for h in hosts if h.strip()] or None
-        result = execute(task['spec'], allowed)
-        finish(0, task['id'], task['lease'], result, timezone.now())
+        result = execute(task["spec"], allowed)
+        finish(0, task["id"], task["lease"], result, timezone.now())
     finally:
         close_old_connections()
 
 
 class Command(BaseCommand):
-    help = 'Schedule website cycles and process central probe jobs'
+    help = "Schedule website cycles and process central probe jobs"
 
     def add_arguments(self, parser):
-        parser.add_argument('--once',action='store_true')
+        parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -36,16 +36,16 @@ class Command(BaseCommand):
                         if f.done():
                             running.remove(f)
                             f.result()
-                    while len(running)<4:
-                        task = claim(0,timezone.now())
+                    while len(running) < 4:
+                        task = claim(0, timezone.now())
                         if not task:
                             break
-                        running.add(pool.submit(local_job,task))
+                        running.add(pool.submit(local_job, task))
                 except DatabaseError as exc:
-                    if options['once']:
+                    if options["once"]:
                         raise
-                    self.stderr.write('Website database unavailable: '+type(exc).__name__)
-                if options['once']:
+                    self.stderr.write("Website database unavailable: " + type(exc).__name__)
+                if options["once"]:
                     for f in running:
                         f.result()
                     return

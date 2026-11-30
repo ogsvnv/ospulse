@@ -2,6 +2,9 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import DatabaseError, close_old_connections
 from monitor.history import compact_batch, policy
+from monitor.websites.operations import cleanup as website_cleanup
+from monitor.websites.incidents import reconcile
+from django.utils import timezone
 from monitor.availability import scan_offline
 from monitor.alerts import scan_problems
 
@@ -21,6 +24,8 @@ class Command(BaseCommand):
                 scan_offline()
                 scan_problems()
                 if options['once'] or time.monotonic()-last >= 60:
+                    website_cleanup(timezone.now())
+                    reconcile(timezone.now())
                     total = 0
                     for _ in range(10):
                         count = compact_batch()
