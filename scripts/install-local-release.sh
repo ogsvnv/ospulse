@@ -47,7 +47,7 @@ compose=(docker compose --project-directory "$PWD" -p "$project" -f "$work/compo
 "${compose[@]}" config --quiet
 if ! docker image inspect "$db" >/dev/null 2>&1; then "${compose[@]}" pull db; fi
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180
-for component in backend frontend maintenance notifications; do
+for component in backend frontend maintenance notifications website-checks; do
     id=$("${compose[@]}" ps -q "$component")
     [[ -n "$id" ]]
     expected=$backend_id

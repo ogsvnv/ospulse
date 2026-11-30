@@ -1,0 +1,220 @@
+import csv
+from datetime import timedelta
+from urllib.parse import urlsplit
+from uuid import UUID
+from django.conf import settings
+from django.db import transaction
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.exceptions import ValidationError, Throttled
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from monitor.tokens import token_digest
+from monitor.models import Host
+from website_probe import TOOLS, UNKNOWN, check_spec
+from .models import Website, WebsiteJob, WebsiteAudit
+from .reports import PERIODS, job_data, site_data
+from .service import CENTRAL, DEFAULTS, capability, claim, finish, invalidate, schedule, spec_for
+
+
+def invalid(msg):
+    raise ValidationError({'error':msg})
+
+
+def pk_list(values):
+    return (isinstance(values,list) and 1<=len(values)<=32 and
+            all(type(v) is int and 0<=v<2**63 for v in values) and len(set(values))==len(values))
+
+
+def save_site(site, data, actor):
+    if not isinstance(data,dict):
+        invalid('Ожидался объект настроек')
+    name = data.get('name')
+    if not isinstance(name,str) or not name.strip() or len(name)>128 or not name.isprintable():
+        invalid('Укажите название сайта, до 128 символов')
+    local = data.get('options',{})
+    if not isinstance(local,dict) or set(local)-set(DEFAULTS):
+        invalid('Неизвестный параметр проверки')
+    opts = {**DEFAULTS,**local}
+    if type(opts['interval']) is not int or opts['interval'] not in (30,60,120,300):
+        invalid('Допустимые интервалы — 30, 60, 120 и 300 секунд')
+    for key,lo,hi in [('failures',1,20),('slow_ms',1,60000),('tls_warning',1,365),('tls_critical',0,365)]:
+        if type(opts[key]) is not int or not lo<=opts[key]<=hi:
+            invalid('Проверьте порог '+key)
+    if opts['tls_critical']>opts['tls_warning'] or type(opts['sla']) not in (int,float) or not 0<opts['sla']<=100:
+        invalid('Проверьте SLA и пороги TLS')
+    site.url, site.options = data.get('url'),opts
+    try:
+        check_spec(spec_for(site,'http'))
+    except (ValueError,TypeError):
+        invalid('Проверьте HTTP(S)-адрес, таймаут, коды ответа, редиректы и текст')
+    probes = data.get('probes',[0])
+    if not pk_list(probes):
+        invalid('Выберите от 1 до 32 разных точек')
+    now = timezone.now()
+    existing = site.probes if site.pk else []
+    hosts = Host.objects.in_bulk(p for p in probes if p)
+    if any(p and p not in existing and capability(hosts.get(p),now) != 'enabled' for p in probes):
+        invalid('Новая точка должна быть на связи с включённым website_probe')
+    host_id = data.get('hosting')
+    if host_id is not None and (type(host_id) is not int or not 0<host_id<2**63 or not Host.objects.filter(pk=host_id).exists()):
+        invalid('Неизвестный сервер размещения')
+    enabled = data.get('enabled',True)
+    if type(enabled) is not bool:
+        invalid('Проверьте переключатель мониторинга')
+    if site.pk:
+        invalidate(site,now)
+        site.revision += 1
+    site.name,site.hosting_id,site.enabled,site.probes,site.due = name.strip(),host_id,enabled,probes,now
+    site.save()
+    WebsiteAudit.objects.create(site=site, actor=actor,action='update' if existing else 'create',
+                                detail={'probes':probes,'previous_probes':existing,'revision':site.revision})
+
+
+@api_view(['GET'])
+def inventory(request):
+    now = timezone.now()
+    rows = [{'id':0,'name':CENTRAL,'capability':'enabled','last_seen':None}]
+    for h in Host.objects.order_by('name'):
+        rows.append({'id':h.pk,'name':h.name,'capability':capability(h,now),
+                     'module':h.latest.get('website_probe','unsupported'),'last_seen':h.last_seen,'version':h.agent_version})
+    return Response({'points':rows,'defaults':DEFAULTS})
+
+
+@api_view(['GET','POST'])
+def sites(request):
+    if request.method=='POST':
+        with transaction.atomic():
+            site = Website()
+            save_site(site,request.data,request.user.get_username())
+        return Response({'id':site.pk},status=201)
+    qs = Website.objects.filter(archived=False).select_related('hosting').order_by('name','pk')
+    if q:=request.GET.get('q'):
+        qs = qs.filter(name__icontains=q[:128])
+    offset = integer(request.GET.get('offset','0'))
+    return Response({'items':[site_data(s,timezone.now()) for s in qs[offset:offset+50]],'total':qs.count()})
+
+
+def integer(value):
+    if not isinstance(value,str) or not value.isascii() or not value.isdigit() or len(value)>12:
+        invalid('Некорректный номер')
+    return int(value)
+
+
+@api_view(['GET','PUT','DELETE'])
+def site_detail(request, pk):
+    if request.method=='GET':
+        period = request.GET.get('period','24h')
+        if period not in PERIODS:
+            invalid('Неизвестный период')
+        return Response(site_data(get_object_or_404(Website,pk=pk,archived=False),timezone.now(),True,period))
+    with transaction.atomic():
+        site = get_object_or_404(Website.objects.select_for_update(),pk=pk,archived=False)
+        if not isinstance(request.data,dict) or request.data.get('revision')!=site.revision:
+            return Response({'error':'Настройки изменились. Обновите форму.'},status=409)
+        if request.method=='DELETE':
+            if request.data.get('name')!=site.name:
+                invalid('Для архивирования укажите название сайта')
+            invalidate(site,timezone.now())
+            site.archived,site.enabled = True,False
+            site.save(update_fields=['archived','enabled'])
+            WebsiteAudit.objects.create(site=site,actor=request.user.get_username(),action='archive',
+                                        detail={'probes':site.probes})
+        else:
+            save_site(site,request.data,request.user.get_username())
+    return Response({'id':pk})
+
+
+@api_view(['POST'])
+def run_now(request, pk):
+    with transaction.atomic():
+        site = get_object_or_404(Website.objects.select_for_update(),pk=pk,archived=False,enabled=True)
+        if not isinstance(request.data,dict):
+            invalid('Проверьте параметры')
+        points = request.data.get('probes',site.probes)
+        tool = request.data.get('tool','http')
+        if not pk_list(points) or set(points)-set(site.probes) or tool not in TOOLS:
+            invalid('Неизвестная точка или инструмент')
+        now = timezone.now()
+        if site.checkcycle_set.filter(kind='manual',scheduled__gt=now-timedelta(seconds=10)).exists():
+            raise Throttled(10)
+        actor = request.user.get_username()
+        if WebsiteAudit.objects.filter(actor=actor,action='manual',at__gt=now-timedelta(minutes=1)).count()>=10:
+            raise Throttled(60)
+        cycle = schedule(site,now,'manual',tool,points)
+        WebsiteAudit.objects.create(site=site,actor=actor,action='manual',detail={'probes':points,'tool':tool})
+        return Response({'cycle':cycle.pk},status=202)
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def agent(request, action):
+    auth = request.headers.get('Authorization','')
+    if not request.is_secure() or not auth.startswith('Bearer ') or len(auth)>256:
+        return Response(status=401)
+    with transaction.atomic():
+        host = Host.objects.select_for_update().filter(token_hash=token_digest(auth[7:]),token_active=True).first()
+        if host is None or capability(host,timezone.now())!='enabled':
+            return Response(status=403)
+        if action=='claim' and request.data=={}:
+            return Response(claim(host.pk,timezone.now()) or {})
+        d = request.data
+        if action!='result' or not isinstance(d,dict) or set(d)!={'id','lease','result'}:
+            return Response(status=400)
+        try:
+            ok = finish(host.pk,UUID(d['id']),UUID(d['lease']),d['result'],timezone.now())
+        except (ValueError,TypeError,KeyError,AttributeError):
+            return Response(status=400)
+        return Response({'ok':ok},status=200 if ok else 409)
+
+
+def log_query(params):
+    qs = WebsiteJob.objects.select_related('cycle__site').order_by('-cycle__scheduled','cycle_id','probe')
+    for key,field in [('site','cycle__site_id'),('probe','probe'),('host','hosting_id_snapshot')]:
+        if params.get(key):
+            qs = qs.filter(**{field:integer(params[key])})
+    if params.get('cycle'):
+        try:
+            qs = qs.filter(cycle_id=UUID(params['cycle']))
+        except ValueError:
+            invalid('Некорректный цикл')
+    for key,field in [('reason','result__error'),('kind','cycle__kind'),('state','state')]:
+        if params.get(key):
+            qs = qs.filter(**{field:params[key][:64]})
+    for key,op in [('start','gte'),('end','lt')]:
+        if params.get(key):
+            try:
+                at = parse_datetime(params[key])
+                if at is None or timezone.is_naive(at):
+                    raise ValueError
+            except ValueError:
+                invalid('Укажите дату с часовым поясом')
+            qs = qs.filter(**{'cycle__scheduled__'+op:at})
+    if q:=params.get('q'):
+        from django.db.models import Q
+        qs = qs.filter(Q(cycle__site__name__icontains=q[:128])|Q(source__icontains=q[:128])|Q(origin__icontains=q[:128]))
+    if params.get('errors')=='1':
+        qs = qs.filter(state='done').exclude(result__error='')
+    return qs
+
+
+@api_view(['GET'])
+def journal(request):
+    qs = log_query(request.GET)
+    if request.GET.get('format_csv')=='1':
+        resp = HttpResponse(content_type='text/csv; charset=utf-8')
+        resp['Content-Disposition']='attachment; filename="website-checks.csv"'
+        writer = csv.writer(resp)
+        cols = ('scheduled','name','origin','hosting','source','cycle','id','kind','state','http','ms','error')
+        writer.writerow(cols)
+        for j in qs[:5000]:
+            row = job_data(j)
+            values = [str(row.get(k) if row.get(k) is not None else '') for k in cols]
+            writer.writerow(["'"+v if v.lstrip().startswith(('=','+','-','@')) or v.startswith(('\t','\r','\n')) else v for v in values])
+        return resp
+    offset = integer(request.GET.get('offset','0'))
+    return Response({'items':[job_data(j) for j in qs[offset:offset+50]],'total':qs.count()})

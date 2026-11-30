@@ -30,6 +30,21 @@ services:
       backend:
         condition: service_started
     restart: unless-stopped
+  website-checks:
+    image: ghcr.io/ogsvnv/ospulse-backend:${OSPULSE_IMAGE_TAG:-latest}
+    env_file: .env
+    command: ["python","manage.py","website_checks"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    restart: unless-stopped
   notifications:
     image: ghcr.io/ogsvnv/ospulse-backend:${OSPULSE_IMAGE_TAG:-latest}
     env_file: .env

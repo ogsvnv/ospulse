@@ -4,6 +4,8 @@ services:
     build: ./backend
   maintenance:
     image: ospulse-backend:dev
+  website-checks:
+    image: ospulse-backend:dev
   notifications:
     image: ospulse-backend:dev
   frontend:

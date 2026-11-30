@@ -12,7 +12,7 @@ if [[ "${1:-}" == --version ]]; then
  echo "OSPulse Agent не установлен" >&2; exit 1
 fi
 if [[ "${1:-}" == --help ]]; then
- echo "Usage: ospulse-agent [--install|--update|--update-all|--enable-all-modules|--configure|--check|--status|--logs|--restart|--uninstall|--modules|--preview-menu|--version]"
+ echo "Usage: ospulse-agent [--install|--update|--update-all|--enable-all-modules|--configure|--check|--status|--logs|--restart|--uninstall|--modules|--website-probe|--preview-menu|--version]"
  exit 0
 fi
 (( $# <= 1 )) || exit 2
@@ -107,6 +107,12 @@ finally:
     if os.path.exists(tmp): os.unlink(tmp)
 '
 }
+configure_website_probe(){
+ installed || return 1
+ local hosts
+ hosts=$(ask 'Разрешённые домены через пробел (введите - для отключения)' '-') || return 1
+ "$app/venv/bin/python" "$app/website_client.py" "$hosts"
+}
 configure_modules(){
  local docker=false units old_units
  old_units=$( "$app/venv/bin/python" -c 'from pathlib import Path; import sys; sys.path.insert(0,"/opt/ospulse-agent"); from monitor_modules import configuration; print(" ".join(configuration()[1]))' 2>/dev/null || true )
@@ -180,7 +186,7 @@ uninstall(){
   rm -f "/etc/systemd/system/$unit"
   systemctl daemon-reload
  fi
- rm -f "$config" /etc/ospulse/modules.json /usr/local/bin/ospulse-agent
+ rm -f "$config" /etc/ospulse/modules.json /etc/ospulse/website-probe.json /usr/local/bin/ospulse-agent
  rm -rf -- "$app"
  rmdir /etc/ospulse 2>/dev/null || true
  echo 'Агент удалён; история на сервере и системный пользователь сохранены.'
@@ -197,15 +203,16 @@ action(){
  --logs) journalctl -u "$unit" -n 100 --no-pager ;;
  --restart) systemctl restart "$unit" ;;
  --uninstall) uninstall ;;
+ --website-probe) configure_website_probe ;;
  --modules) installed && configure_modules ;;
  *) return 2 ;;
  esac
 }
 choose_menu(){
  if $dialog; then
-  dialog_run --title 'OSPulse Agent Installer' --menu "Узел: $(hostname)" 24 76 12 1 'Установить агент' 2 'Обновить агент' 3 'Изменить конфигурацию' 4 'Проверить подключение' 5 'Статус агента' 6 'Просмотр журнала' 7 'Перезапустить агент' 8 'Удалить агент' 9 'Модули мониторинга' 10 'Включить все модули' 11 'Обновить и включить все модули' 0 'Выход'
+  dialog_run --title 'OSPulse Agent Installer' --menu "Узел: $(hostname)" 24 76 12 1 'Установить агент' 2 'Обновить агент' 3 'Изменить конфигурацию' 4 'Проверить подключение' 5 'Статус агента' 6 'Просмотр журнала' 7 'Перезапустить агент' 8 'Удалить агент' 9 'Модули мониторинга' 10 'Включить все модули' 11 'Обновить и включить все модули' 12 'Точка проверки сайтов' 0 'Выход'
  else
-  printf '%s\n' '1 Установка | 2 Обновление | 3 Настройки | 4 Диагностика' '5 Статус | 6 Журнал | 7 Перезапуск | 8 Удаление | 9 Модули | 10 Включить все | 11 Обновить и включить все | 0 Выход' >&8
+  printf '%s\n' '1 Установка | 2 Обновление | 3 Настройки | 4 Диагностика' '5 Статус | 6 Журнал | 7 Перезапуск | 8 Удаление | 9 Модули | 10 Включить все | 11 Обновить и включить все | 12 Точка проверки сайтов | 0 Выход' >&8
   printf 'Выбор: ' >&8
   local choice
   read -r choice <&8 || return 1
@@ -227,7 +234,7 @@ fi
 while true; do
  choice=$(choose_menu) || exit 0
  case "$choice" in
-  1) cmd=--install;; 2) cmd=--update;; 3) cmd=--configure;; 4) cmd=--check;; 5) cmd=--status;; 6) cmd=--logs;; 7) cmd=--restart;; 8) cmd=--uninstall;; 9) cmd=--modules;; 10) cmd=--enable-all-modules;; 11) cmd=--update-all;; 0) exit 0;; *) continue;;
+  1) cmd=--install;; 2) cmd=--update;; 3) cmd=--configure;; 4) cmd=--check;; 5) cmd=--status;; 6) cmd=--logs;; 7) cmd=--restart;; 8) cmd=--uninstall;; 9) cmd=--modules;; 10) cmd=--enable-all-modules;; 11) cmd=--update-all;; 12) cmd=--website-probe;; 0) exit 0;; *) continue;;
  esac
  # Run the operation in a separate shell so errexit remains active.
  set +e
