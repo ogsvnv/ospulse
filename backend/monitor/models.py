@@ -90,3 +90,6 @@ class Notification(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['problem','kind','recipient_key'], name='monitor_notification_unique')]
         indexes = [models.Index(fields=['state','next_attempt'], name='monitor_notice_due_idx')]
+
+# Register the website domain with the existing monitor app and migration chain.
+from .websites.models import Website, WebsiteAudit, WebsiteJob, WebsiteSpan, CheckCycle

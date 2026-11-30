@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from functools import lru_cache
 import psutil
+import website_client
 from monitor_modules import ModuleMonitor
 
 VERSION = "0.1.1"
@@ -140,12 +141,14 @@ def run(check=False):
     psutil.cpu_percent()
     monitor = ModuleMonitor()
     monitor.start()
+    website_stop = None if check else website_client.start(config, urllib.request.build_opener(NoRedirect()))
     try:
         while True:
             time.sleep(1 if check else config["interval"])
             metrics, old, started = collect(old, started)
             try:
-                upload(config, {**metrics, 'modules': monitor.snapshot()})
+                upload(config, {**metrics, 'modules': monitor.snapshot(),
+                                'website_probe':'enabled' if website_client.allowed_hosts() else 'disabled'})
                 if failed:
                     print("Upload recovered", flush=True)
                     failed = False
@@ -164,6 +167,8 @@ def run(check=False):
                     return 1
 
     finally:
+        if website_stop:
+            website_stop.set()
         monitor.close()
 
 

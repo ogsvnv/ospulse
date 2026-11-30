@@ -30,6 +30,10 @@ def extended(data):
     interface_schema={'name':string,'up':lambda v:type(v) is bool,
                       **dict.fromkeys(('rx','tx','errors_in','errors_out'),number)}
     updates={}
+    if 'website_probe' in data:
+        if data['website_probe'] not in ('enabled','disabled'):
+            raise ValueError
+        updates['website_probe'] = data['website_probe']
     if 'inventory' in data:
         updates['inventory']=clean_object(data['inventory'],inventory_schema)
     if 'disks' in data:

@@ -4,12 +4,13 @@
     import {redirectToLogin} from '$lib/auth.js';
     import {agentVersionLabel} from '$lib/agent-version.js';
     import {poll,periods,percent,speed,bytes,uptime,statusLabel} from '$lib/monitoring.js';
+    import SitesPanel from '$lib/SitesPanel.svelte';
     import ModulesPanel from '$lib/ModulesPanel.svelte';
     import MetricChart from '$lib/MetricChart.svelte';
     let host=$state<any>(null), graph=$state<any>(null), events=$state<any[]>([]), error=$state(''), tab=$state('Обзор'), period=$state('10m');
     let runner:{trigger:()=>void,stop:()=>void}|undefined;
     let loadedPeriod=$state('');
-    const tabs=['Обзор','Ресурсы','Сеть','Диски','Модули','Доступность','Инструменты'];
+    const tabs=['Обзор','Ресурсы','Сеть','Диски','Модули','Доступность','Сайты','Инструменты'];
     const charts=[['cpu','CPU','%'],['ram','RAM','%'],['swap','Swap','%'],['disk','Диск /','%'],['load','Load Average',''],['rx','Входящий трафик','Мбит/с'],['tx','Исходящий трафик','Мбит/с']];
     async function get(url:string){
         const response=await fetch(url,{cache:'no-store'});
@@ -46,7 +47,9 @@
     <p class="muted">{statusLabel(host)} · {host.inventory?.distribution||host.metrics.os||'—'} · Uptime: {uptime(host.metrics.uptime)}</p>
     <p class="muted">{agentVersionLabel(host.agent_version,host.online)} · Последняя связь: {host.last_seen?new Date(host.last_seen).toLocaleString('ru-RU'):'—'}</p>
     <nav>{#each tabs as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>
-    {#if tab==='Инструменты'}
+    {#if tab==='Сайты'}
+        {#key host.id}<SitesPanel host={host.id}/>{/key}
+    {:else if tab==='Инструменты'}
         <div class="card"><h2>Инструменты управления</h2><p>Удалённое управление пока не реализовано.</p></div>
     {:else if tab==='Модули'}
         <ModulesPanel modules={host.metrics.modules} online={host.online}/>
