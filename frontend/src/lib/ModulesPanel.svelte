@@ -1,11 +1,17 @@
 <script lang="ts">
     import {moduleStatus,containerUptime} from './module-status.js';
-    let {modules,online,focusKey=''}=$props();
+    import {probePolicies, labels} from './sites.js';
+    let {modules,online,focusKey='',websiteProbe=null,websitePolicy=null}=$props();
     const names=['docker','systemd'];
     function label(value:any){return value===null||value===undefined||value===''?'—':value}
 </script>
 <div class="modules">
 {#if !online}<p class="muted">Узел Offline. Показаны последние полученные сведения.</p>{/if}
+<section class="card">
+    <header><h2>Проверка сайтов</h2><span class={online&&websiteProbe==='enabled'?'online':'muted'}>{websiteProbe?labels[websiteProbe]:'Старый агент'}</span></header>
+    <p>{websitePolicy?probePolicies[websitePolicy]:'Режим не передан агентом'}</p>
+    <p class="muted">Управление назначением сайтов — в разделе «Сайты». Локальная политика: sudo ospulse-agent --website-probe.</p>
+</section>
 {#each names as name}
     {@const module=modules?.[name]}
     <section class="card">
