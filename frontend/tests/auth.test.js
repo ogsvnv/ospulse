@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {safeNext,loginURL,getSession,signIn,signOut} from '../src/lib/auth.js';
 
 test('safe internal return destinations',()=>{
-    for(const path of ['/','/servers/42','/servers/42/','/api-tokens/','/servers/7?tab=net#history']) assert.equal(safeNext(path),path);
+    for(const path of ['/','/servers/42','/servers/42/','/api-tokens/','/about/','/settings/','/servers/7?tab=net#history']) assert.equal(safeNext(path),path);
     for(const path of [null,'//evil.example','https://evil.example','/\\evil.example','/%2f%2fevil.example','/login/','/admin/','/servers/../login','/\n/evil.example']) assert.equal(safeNext(path),'/');
     assert.equal(loginURL('/servers/42'),'/login/?next=%2Fservers%2F42');
 });
