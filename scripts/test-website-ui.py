@@ -28,6 +28,9 @@ user, _ = get_user_model().objects.get_or_create(
 )
 client = Client()
 client.force_login(user)
+staff_user, _ = get_user_model().objects.get_or_create(username="staff-settings", defaults={"is_staff":True})
+staff_client = Client()
+staff_client.force_login(staff_user)
 app = get_wsgi_application()
 build = root / "frontend/build"
 
@@ -164,9 +167,6 @@ with sync_playwright() as pw:
         assert not errors, errors
         print("browser flow OK", width, flush=True)
         page.close()
-    staff_user, _ = get_user_model().objects.get_or_create(username="staff-settings", defaults={"is_staff":True})
-    staff_client = Client()
-    staff_client.force_login(staff_user)
     staff = browser.new_page(viewport={"width":390,"height":845})
     staff.context.add_cookies([dict(name="sessionid",value=staff_client.cookies["sessionid"].value,url="http://127.0.0.1:45433")])
     staff.goto("http://127.0.0.1:45433/settings/")
