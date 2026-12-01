@@ -107,3 +107,4 @@ class InterfacePreference(models.Model):
     compact = models.BooleanField(default=False)
     problems_first = models.BooleanField(default=True)
     collapsed = models.BooleanField(default=False)
+    theme = models.CharField(max_length=6, default="dark")
