@@ -35,8 +35,8 @@ staff_client = Client()
 staff_client.force_login(staff_user)
 fixture = Host.objects.create(name="Demo node", token_hash="a"*64, last_seen=timezone.now(), agent_version="0.1.2", latest={"cpu":27,"ram":42,"swap":3,"disk":56,"rx":1024,"tx":2048,"uptime":86400,"load":0.5,"os":"Demo Linux"})
 Sample.objects.create(host=fixture,metrics=fixture.latest)
-assert client.get("/admin/").status_code == 200
-assert b"OSPulse" in client.get("/admin/").content
+assert client.get("/admin/", HTTP_HOST="127.0.0.1").status_code == 200
+assert b"OSPulse" in client.get("/admin/", HTTP_HOST="127.0.0.1").content
 app = get_wsgi_application()
 build = root / "frontend/build"
 
