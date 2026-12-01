@@ -77,6 +77,12 @@ jobs:
       - run: pip install -r ../backend/requirements.txt playwright
       - run: python ../scripts/test-website-ui.py
       - run: test -s build/favicon.svg && grep -q 'favicon.svg' build/index.html
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ospulse-redesign-screenshots
+          path: artifacts/redesign/
+          if-no-files-found: ignore
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [backend, frontend, postgres]
