@@ -13,7 +13,7 @@ import psutil
 import website_client
 from monitor_modules import ModuleMonitor
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 
 def validate_config(config):
