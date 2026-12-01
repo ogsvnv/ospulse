@@ -2,6 +2,7 @@
     import {onMount} from 'svelte';
     import StatusBadge from '$lib/StatusBadge.svelte';
     import Icon from '$lib/Icon.svelte';
+    import PageHeader from '$lib/PageHeader.svelte';
     import {redirectToLogin} from '$lib/auth.js';
     import {agentVersionLabel} from '$lib/agent-version.js';
     import {poll,percent,speed,uptime,bytes,statusLabel,finite} from '$lib/monitoring.js';
@@ -21,7 +22,7 @@
     onMount(()=>poll(refresh).stop);
 </script>
 <svelte:head><title>Серверы · OSPulse</title></svelte:head>
-<div class="heading"><div><p class="eyebrow">ИНФРАСТРУКТУРА</p><h1>Серверы</h1><p class="muted">Состояние и ресурсы подключённых узлов</p></div><div class="muted freshness">{updated?"Обновлено в "+updated:"Ожидание данных"}</div></div>
+<PageHeader title="Серверы" subtitle="Состояние и ресурсы подключённых узлов" eyebrow="ИНФРАСТРУКТУРА"><span class="muted freshness">{updated?"Обновлено в "+updated:"Ожидание данных"}</span></PageHeader>
 <div class="totals">
     <div><small>Всего узлов</small><strong>{hosts.length}</strong></div>
     <div><small>Online</small><strong class="online">{hosts.filter(h=>h.online).length}</strong></div>
@@ -49,7 +50,7 @@
 </div>
 {#if loaded&&!hosts.length}<div class="card">Нет серверов. Администратор может создать токен в разделе API Token.</div>{:else if loaded&&!visible.length}<div class="card">Нет серверов по выбранным фильтрам.</div>{/if}
 <style>
-.heading{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}.heading h1{margin:0}.heading p{margin:5px 0}.eyebrow{font-size:10px;font-weight:650;letter-spacing:.13em;color:var(--accent)}.freshness{font-size:12px}
+.freshness{font-size:12px}
 .totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}.totals div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}.totals small{display:block;color:var(--muted);font-size:12px}.totals strong{font-size:29px;font-weight:650;letter-spacing:-.04em}
 .toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px}.search{display:flex;align-items:center;gap:8px;flex:1 1 200px;color:var(--muted)}.search input{width:100%}.toolbar label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.host{padding:16px;min-width:0;display:block}.host:hover{border-color:var(--accent);color:var(--text);box-shadow:var(--shadow)}.top,.row,.network{display:flex;align-items:center;justify-content:space-between;gap:8px}.top{margin-bottom:10px;flex-wrap:wrap}.top h2{margin:0;font-size:18px;overflow-wrap:anywhere;display:flex;align-items:center;gap:7px}.meta,.last{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:4px 0}.row{margin-top:10px;font-size:13px}.row small{color:var(--muted)}.empty-meter{height:7px;background:var(--surface-raised);border-radius:4px;margin:5px 0}.network{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;flex-wrap:wrap;font-size:13px}.last{margin-top:8px}.grid+.card{margin-top:12px}
 @media(max-width:540px){.totals{grid-template-columns:1fr 1fr}.host{padding:13px}.toolbar{align-items:stretch}.toolbar small{flex-basis:100%}}
