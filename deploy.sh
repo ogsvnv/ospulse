@@ -4,12 +4,22 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 start=$SECONDS
 stage='preflight'
 trap 'echo "Ошибка на этапе: $stage. Автоматический откат БД не выполняется." >&2' ERR
-usage(){ echo "Использование: $0 [--build-only] [--host HOST]"; }
+usage(){
+    cat <<EOF
+Использование: $0 [--branch BRANCH] [--build-only] [--host HOST]
+  --branch BRANCH  собрать актуальный коммит origin/BRANCH (по умолчанию main)
+  --build-only     сборка и проверки без SSH и изменения сервера
+  --host HOST      сервер развёртывания (по умолчанию park)
+Локальная рабочая копия должна быть чистой. Переключение веток не требуется.
+EOF
+}
 host=park
+branch=main
 build_only=false
 while (($#)); do
     case "$1" in
       --build-only) build_only=true; shift ;;
+      --branch) [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { usage >&2; exit 2; }; branch=$2; shift 2 ;;
       --host) [[ $# -ge 2 && "$2" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || exit 2; host=$2; shift 2 ;;
       -h|--help) usage; exit 0 ;;
       *) usage >&2; exit 2 ;;
@@ -18,10 +28,18 @@ done
 for cmd in git docker flock mktemp tar gzip ssh base64; do command -v "$cmd" >/dev/null; done
 exec 9>"$(git rev-parse --absolute-git-dir)/local-deploy.lock"
 flock -n 9 || { echo 'Локальная сборка уже выполняется' >&2; exit 1; }
-[[ "$(git branch --show-current)" == main && -z "$(git status --porcelain)" ]] || { echo 'Нужна чистая ветка main' >&2; exit 1; }
-git fetch origin main
-sha=$(git rev-parse HEAD)
-[[ "$sha" == "$(git rev-parse origin/main)" ]]
+git check-ref-format "refs/heads/$branch" >/dev/null || { echo 'Недопустимое имя ветки' >&2; exit 2; }
+[[ -z "$(git status --porcelain)" ]] || { echo 'Рабочая копия должна быть чистой; сохраните изменения перед сборкой' >&2; exit 1; }
+# Fetch the exact branch, not an ambiguous tag or a user-supplied refspec.
+# Pin its commit before building; neither checkout nor local branch is changed.
+git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
+sha=$(git rev-parse --verify "refs/remotes/origin/$branch^{commit}")
+[[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+echo "Источник: origin/$branch ($sha)"
+if [[ "$branch" != main ]] && ! $build_only; then
+    echo "ВНИМАНИЕ: тестовая ветка $branch будет развёрнута на $host вместо работающей версии."
+    echo 'Убедитесь, что резервная копия БД создана. Автоматического отката миграций нет.'
+fi
 tag="local-sha-$sha"
 backend="ghcr.io/ogsvnv/ospulse-backend:$tag"
 frontend="ghcr.io/ogsvnv/ospulse-frontend:$tag"
@@ -80,4 +98,4 @@ payload=$(base64 -w0 "$work/compose.yaml")
 remote_script=$(base64 -w0 "$work/scripts/install-local-release.sh")
 { printf '%s\n' "$payload"; docker save "$backend" "$frontend" | gzip -1; } |
 ssh -o BatchMode=yes "$host" "bash -c \"\$(printf %s '$remote_script' | base64 -d)\" -- '$tag' '$backend_id' '$frontend_id'"
-printf '✅ OSPulse %s установлен на %s. Время: %d сек.\n' "$tag" "$host" "$((SECONDS-start))"
+printf '✅ OSPulse %s (%s) установлен на %s. Время: %d сек.\n' "$tag" "$branch" "$host" "$((SECONDS-start))"
