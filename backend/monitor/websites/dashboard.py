@@ -32,7 +32,7 @@ def dashboard(request):
             maintained[window.site_id].update(window.probes or [-1])
     spans = defaultdict(list)
     for span in WebsiteSpan.objects.filter(
-        site_id__in=ids, end__gt=now - timedelta(days=30)
+        site_id__in=ids, start__lte=now, end__gt=now - timedelta(days=30)
     ).order_by("start"):
         spans[span.site_id, span.probe].append(span)
     jobs = WebsiteJob.objects.filter(

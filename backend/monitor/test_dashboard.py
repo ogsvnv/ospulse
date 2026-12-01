@@ -1,8 +1,10 @@
+from datetime import timedelta
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from monitor.websites.models import Website
+from django.utils import timezone
+from monitor.websites.models import Website, WebsiteSpan
 from monitor.websites.service import DEFAULTS
 
 
@@ -77,3 +79,19 @@ class DashboardTests(TestCase):
         self.assertEqual(create("https://example.com:8443/check").status_code, 201)
         self.assertEqual(create("http://example.com:8443/check").status_code, 400)
         self.assertEqual(create("https://example.com:8444/check").status_code, 400)
+
+    def test_dashboard_uses_current_span_before_future_projection(self):
+        site = Website.objects.create(
+            name="Example", url="https://example.com", probes=[0], options=DEFAULTS
+        )
+        now = timezone.now()
+        expiry = now + timedelta(seconds=30)
+        current_start = now - timedelta(seconds=15)
+        WebsiteSpan.objects.bulk_create([
+            WebsiteSpan(site=site, probe=-1, status="up", start=current_start, end=expiry),
+            WebsiteSpan(site=site, probe=-1, status="down", start=expiry,
+                        end=expiry + timedelta(seconds=30)),
+        ])
+        row = self.client.get("/api/sites/dashboard/").json()["items"][0]
+        self.assertEqual(row["status"], "up")
+        self.assertEqual(row["since"], current_start.isoformat().replace("+00:00", "Z"))
