@@ -89,12 +89,12 @@
   .settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;align-items:start}
   .settings-grid :global(.setting){min-width:0;margin:0;padding:14px;overflow-wrap:anywhere;scroll-margin-top:12px}
   .settings-grid :global(.setting h2){font-size:17px;margin:0 0 12px}
-  .settings-grid :global(.setting input:not([type=checkbox])),.settings-grid :global(.setting select){min-width:0;max-width:100%;background:#102034;color:#e3eaf5;border:1px solid #405672;border-radius:6px;padding:7px}
+  .settings-grid :global(.setting input:not([type=checkbox])),.settings-grid :global(.setting select){min-width:0;max-width:100%;background:var(--field);color:var(--text);border:1px solid var(--line-strong);border-radius:6px;padding:7px}
   .settings-grid :global(.wide-setting){grid-column:1/-1}
   .row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;flex-wrap:wrap}
   .description,.hint{font-size:13px;line-height:1.45}
   .hint{display:block;margin-top:8px}
-  .setting a{color:#84c7ff;text-decoration:underline}
+  .setting a{color:var(--accent);text-decoration:underline}
   @media(min-width:1450px){.settings-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
   @media(max-width:800px){.settings-grid{grid-template-columns:1fr}.row,.row select,button{min-height:44px}}
 </style>
