@@ -143,6 +143,7 @@ def inventory(request):
                 "name": h.name,
                 "capability": capability(h, now),
                 "module": h.latest.get("website_probe", "unsupported"),
+                "policy": h.latest.get("website_probe_policy"),
                 "last_seen": h.last_seen,
                 "version": h.agent_version,
             }
