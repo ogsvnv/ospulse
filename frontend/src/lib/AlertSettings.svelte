@@ -145,7 +145,7 @@
 <style>
     summary{cursor:pointer;min-height:32px;padding:4px 0}
     fieldset{margin:0;padding:0;border:0;min-width:0}
-    .rule,.recipient{border-top:1px solid #293b53;padding:10px 0}
+    .rule,.recipient{border-top:1px solid var(--line);padding:10px 0}
     .rule{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
     .rule>div{flex:1 1 200px;min-width:0}
     .rule small{display:block}
