@@ -89,5 +89,5 @@
     {/if}
 {/if}
 <style>
- .node-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.node-title h1{margin:0}nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center}.active{background:#1765ad}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid #293b53;overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:#9baac0}.card{overflow-wrap:anywhere}
+ .node-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.node-title h1{margin:0}nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center}.active{background:var(--primary);color:var(--on-primary)}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:var(--muted)}.card{overflow-wrap:anywhere}
 </style>
