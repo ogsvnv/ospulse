@@ -1,4 +1,5 @@
 <script lang="ts">
+    import StatusBadge from '$lib/StatusBadge.svelte';
     import {onMount} from 'svelte';
     import {page} from '$app/state';
     import {redirectToLogin} from '$lib/auth.js';
@@ -43,10 +44,10 @@
 {#if error}<p role="alert" class="offline">{error}</p>{/if}
 {#if !host&&!error}<p class="muted" role="status">Загрузка…</p>{/if}
 {#if host}
-    <h1><span class={host.online?'online':host.last_seen?'offline':'muted'}>●</span> {host.name}</h1>
+    <div class="node-title"><h1>{host.name}</h1><StatusBadge state={host.online?'online':host.last_seen?'offline':'waiting'} label={statusLabel(host)}/></div>
     <p class="muted">{statusLabel(host)} · {host.inventory?.distribution||host.metrics.os||'—'} · Uptime: {uptime(host.metrics.uptime)}</p>
     <p class="muted">{agentVersionLabel(host.agent_version,host.online)} · Последняя связь: {host.last_seen?new Date(host.last_seen).toLocaleString('ru-RU'):'—'}</p>
-    <nav>{#each tabs as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>
+    <nav aria-label="Разделы сервера">{#each tabs as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>
     {#if tab==='Сайты'}
         {#key host.id}<SitesPanel host={host.id}/>{/key}
     {:else if tab==='Инструменты'}
@@ -88,5 +89,5 @@
     {/if}
 {/if}
 <style>
-nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0;align-items:center}.active{background:#1765ad}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid #293b53;overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:#9baac0}.card{overflow-wrap:anywhere}
+ .node-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.node-title h1{margin:0}nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center}.active{background:#1765ad}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid #293b53;overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:#9baac0}.card{overflow-wrap:anywhere}
 </style>
