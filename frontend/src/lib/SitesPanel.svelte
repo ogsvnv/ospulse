@@ -605,7 +605,7 @@
         gap: 4px;
     }
     .active {
-        background: #1765ad;
+        background: var(--primary); color: var(--on-primary);
     }
     .scroll {
         overflow: auto;
@@ -619,23 +619,23 @@
     td,
     th {
         padding: 9px;
-        border-bottom: 1px solid #304057;
+        border-bottom: 1px solid var(--line);
     }
     th {
         position: sticky;
         top: 0;
-        background: #152136;
+        background: var(--surface);
     }
     td small {
         display: block;
         overflow-wrap: anywhere;
-        color: #a6bad3;
+        color: var(--muted);
     }
     .card {
         margin: 10px 0;
     }
     .bad {
-        color: #ffaaaa;
+        color: var(--danger);
     }
     .strip {
         display: flex;
@@ -643,29 +643,31 @@
         margin: 12px 0;
     }
     .strip button {
+        min-height:0;
+        border:0;
         flex: 1;
         padding: 0;
         min-width: 0;
         height: 22px;
         border-radius: 1px;
-        background: #536177;
+        background: var(--history-unknown);
     }
     .strip .up {
-        background: #267b61;
+        background: var(--history-ok);
     }
     .strip .down {
-        background: #c44852;
+        background: var(--history-down);
     }
     .strip .partial,
     .strip .slow {
-        background: #c38d31;
+        background: var(--history-warn);
     }
     .strip .gaps {
         background-image: repeating-linear-gradient(45deg, transparent 0 3px, #ffffff40 3px 4px);
     }
     th small {
         display: block;
-        color: #a6bad3;
+        color: var(--muted);
         font-weight: 400;
     }
     summary {
@@ -688,11 +690,11 @@
         .site-list tr {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            border: 1px solid #293b53;
+            border: 1px solid var(--line);
             border-radius: 12px;
             padding: 8px;
             margin: 10px 0;
-            background: #152136;
+            background: var(--surface);
         }
         .site-list td {
             border: 0;
@@ -709,7 +711,7 @@
             content: attr(data-label);
             display: block;
             font-size: 0.8rem;
-            color: #acbdd2;
+            color: var(--muted);
         }
     }
 </style>
