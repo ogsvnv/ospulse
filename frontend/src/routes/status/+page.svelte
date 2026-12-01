@@ -1,6 +1,8 @@
 <script>
     import { onMount } from 'svelte';
     import { labels } from '$lib/sites.js';
+    import StatusBadge from '$lib/StatusBadge.svelte';
+    import Icon from '$lib/Icon.svelte';
     let rows = [],
         error = '',
         loaded = false;
@@ -37,12 +39,12 @@
 
 <svelte:head><title>Статус сервисов</title></svelte:head>
 <main>
-    <h1>Статус сервисов</h1>
-    {#if error}<p>{error}</p>{:else if !loaded}<p>Загрузка…</p>{:else}
+    <header class="public-heading"><div class="public-brand"><Icon name="activity" size={26}/> OSPulse</div><h1>Статус сервисов</h1><p class="muted">Текущее состояние и история доступности за сутки</p></header>
+    {#if error}<p role="alert">{error}</p>{:else if !loaded}<p role="status">Загрузка…</p>{:else if !rows.length}<p class="card">Нет опубликованных сервисов.</p>{:else}
         {#each [...new Set(rows.map((r) => r.group))] as g}<section>
                 <h2>{g}</h2>
                 {#each rows.filter((r) => r.group === g) as r}<div class="card">
-                        <strong>{r.name}</strong> · {labels[r.status]}
+                        <div class="public-row"><strong>{r.name}</strong><StatusBadge state={r.status} label={labels[r.status]}/></div>
                         <div class="strip" aria-label="История за сутки">
                             {#each r.history as s}<span class={s} title={labels[s]}></span>{/each}
                         </div>
@@ -51,6 +53,7 @@
 </main>
 
 <style>
+    .public-heading{padding:0 0 18px;border-bottom:1px solid var(--line);margin-bottom:22px}.public-brand{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:700;color:var(--accent);margin-bottom:22px}.public-row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
     main {
         max-width: 760px;
         margin: 5vh auto;
