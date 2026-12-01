@@ -26,9 +26,11 @@ export const preferences = writable({
   compact: false,
   problems_first: true,
   collapsed: false,
+  theme: "dark",
 });
 export async function loadPreferences() {
-  preferences.set(await api("preferences/"));
+  const data = await api("preferences/");
+  preferences.set({...data, theme: ["dark","light","system"].includes(data.theme) ? data.theme : "dark"});
 }
 export async function change(key, value) {
   await api("preferences/", "PATCH", { [key]: value });
