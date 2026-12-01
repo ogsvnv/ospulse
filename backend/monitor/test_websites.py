@@ -37,6 +37,22 @@ class WebsiteTests(TestCase):
         self.site = Website.objects.get()
         self.now = timezone.now()
 
+    def test_probe_policy_metadata_is_optional_and_validated(self):
+        from monitor.extended import extended
+        self.assertEqual(extended({"website_probe": "enabled"}),
+                         {"website_probe": "enabled"})
+        for mode in ("public", "allowlist", "disabled", "invalid"):
+            self.assertEqual(extended({"website_probe_policy": mode}),
+                             {"website_probe_policy": mode})
+        with self.assertRaises(ValueError):
+            extended({"website_probe_policy": "arbitrary"})
+        self.host.latest["website_probe_policy"] = "public"
+        self.host.save(update_fields=["latest"])
+        data = self.client.get("/api/sites/inventory/").json()
+        point = next(p for p in data["points"] if p["id"] == self.host.pk)
+        self.assertEqual(point["policy"], "public")
+        self.assertEqual(point["capability"], "enabled")
+
     def test_partial_uptime_gaps_and_expiry(self):
         tick(self.now)
         jobs = [claim(p, self.now) for p in self.site.probes]
