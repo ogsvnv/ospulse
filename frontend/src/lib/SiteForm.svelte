@@ -185,7 +185,7 @@
     }
     fieldset {
         margin: 18px 0;
-        border: 1px solid #405672;
+        border: 1px solid var(--line-strong);
     }
     fieldset label {
         display: block;
