@@ -3,7 +3,7 @@ const root = '/api/auth/';
 // Only known protected app routes are valid return destinations.
 export function safeNext(value) {
     if (typeof value !== 'string' || /[\\\u0000-\u0020\u007f]/.test(value)) return '/';
-    if (!/^\/(?:servers\/[0-9]+\/?|api-tokens\/?|sites\/?|alerts\/?|)?(?:\?[^#]*)?(?:#.*)?$/.test(value)) return '/';
+    if (!/^\/(?:servers\/[0-9]+\/?|api-tokens\/?|sites\/?|alerts\/?|settings\/?|about\/?|)?(?:\?[^#]*)?(?:#.*)?$/.test(value)) return '/';
     return value;
 }
 
