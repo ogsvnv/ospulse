@@ -1,6 +1,6 @@
 <script lang="ts">
     import {chartSegments,percent,speed} from './monitoring.js';
-    let {data,metric,title,unit='%',color='#58a6ff'}=$props();
+    let {data,metric,title,unit='%',color='var(--chart)'}=$props();
     let segments=$derived(chartSegments(data?.points??[],metric,data?.step??10));
     let points=$derived(segments.flat());
     let maximum=$derived(unit==='%'?100:Math.max(1,...points.map(p=>p.stats.max)));
@@ -22,18 +22,18 @@
     }
 </script>
 <section class="card chart">
-    <h3>{title}</h3>
+    <div class="chart-heading"><h3>{title}</h3>{#if active}<strong>{fmt(active.value)}</strong>{/if}</div>
     {#if points.length}
     <svg viewBox="0 0 600 184" role="img" aria-label={'График '+title} onpointermove={nearest} onpointerdown={nearest}>
         {#each [0,.5,1] as level}
-            <line x1="45" x2="580" y1={y(maximum*level)} y2={y(maximum*level)} stroke="#31435b" stroke-dasharray="3 4"/>
+            <line x1="45" x2="580" y1={y(maximum*level)} y2={y(maximum*level)} stroke="var(--chart-grid)" stroke-dasharray="3 4"/>
             <text x="40" y={y(maximum*level)+4} text-anchor="end">{unit==='Мбит/с'?(maximum*level*8/1e6).toFixed(1):(maximum*level).toFixed(0)}</text>
         {/each}
         {#each segments as segment}
             {#if segment.length===1}<circle cx={x(segment[0].t)} cy={y(segment[0].value)} r="3" fill={color}/>
             {:else}<polyline points={segment.map(p=>x(p.t)+','+y(p.value)).join(' ')} fill="none" stroke={color} stroke-width="2.5" vector-effect="non-scaling-stroke"/>{/if}
         {/each}
-        {#if active}<line x1={x(active.t)} x2={x(active.t)} y1="20" y2="150" stroke="#9baac0" stroke-dasharray="4 4"/><circle cx={x(active.t)} cy={y(active.value)} r="4" fill={color}/>{/if}
+        {#if active}<line x1={x(active.t)} x2={x(active.t)} y1="20" y2="150" stroke="var(--muted)" stroke-dasharray="4 4"/><circle cx={x(active.t)} cy={y(active.value)} r="4" fill={color}/>{/if}
         <text x="45" y="175">{new Date(start).toLocaleString('ru-RU',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</text>
         <text x="580" y="175" text-anchor="end">{new Date(end).toLocaleString('ru-RU',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</text>
     </svg>
@@ -42,5 +42,5 @@
     {:else}<p class="muted">Нет измерений за период</p>{/if}
 </section>
 <style>
-.chart{min-width:0;padding:16px}.chart h3{margin:0 0 10px;font-size:16px}.chart svg{width:100%;display:block;background:#101a2b;border-radius:8px;touch-action:pan-y}.chart text{fill:#9baac0;font-size:10px}.chart input{width:100%;accent-color:#58a6ff}.tooltip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px}.tooltip small{color:#9baac0}.tooltip strong{color:#e3eaf5}
+.chart{min-width:0;padding:14px}.chart-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.chart-heading strong{font-size:20px;color:var(--text);font-weight:650}.chart h3{margin:0 0 10px;font-size:16px}.chart svg{width:100%;display:block;background:#101a2b;border-radius:8px;touch-action:pan-y}.chart text{fill:#9baac0;font-size:10px}.chart input{width:100%;accent-color:#58a6ff}.tooltip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px}.tooltip small{color:#9baac0}.tooltip strong{color:#e3eaf5}
 </style>
