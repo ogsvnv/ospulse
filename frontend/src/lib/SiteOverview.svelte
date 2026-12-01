@@ -243,7 +243,7 @@
                         (18 * sample.ms) /
                           Math.max(1, ...s.latency.map((x) => x.ms))}
                       r="2"
-                      fill="#70bbfc"
+                      fill="var(--chart)"
                     />{/each}
                 </svg>{/if}
             </summary>{#each s.latency as sample}<small>
@@ -325,13 +325,13 @@
   td,
   th {
     padding: 8px;
-    border-bottom: 1px solid #34465d;
+    border-bottom: 1px solid var(--line);
   }
   :global(.overview-frame.wide) {
     position: fixed;
     inset: 0;
-    z-index: 20;
-    background: #0d1421;
+    z-index: 40;
+    background: var(--bg);
     overflow: auto;
     padding: 20px;
   }
@@ -363,9 +363,9 @@
     min-width: min(100%, 180px);
   }
   article {
-    border: 1px solid #34465d;
-    border-left: 4px solid #708198;
-    background: #152136;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--subtle);
+    background: var(--surface);
     padding: 14px;
     border-radius: 8px;
     margin: 6px 0;
@@ -376,37 +376,23 @@
     padding: 6px;
   }
   article.bad {
-    border-left-color: #ed7979;
+    border-left-color: var(--danger);
   }
   article.good {
-    border-left-color: #4bc69a;
+    border-left-color: var(--ok);
   }
   small {
     display: block;
-    color: #b9c9dc;
+    color: var(--muted);
   }
   summary {
     cursor: pointer;
   }
-  i {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: #8392a5;
-  }
-  i.working,
   .strip .ok {
-    background: #31855d;
+    background: var(--history-ok);
   }
-  i.offline,
   .strip .fail {
-    background: #bb4b58;
-  }
-  i.late,
-  i.waiting {
-    background: #cc9039;
+    background: var(--history-down);
   }
   .strip {
     display: flex;
@@ -414,19 +400,21 @@
     margin: 6px 0;
   }
   .strip button {
+    min-height:0;
+    border:0;
     padding: 0;
     min-width: 0;
     flex: 1;
-    background: #536177;
+    background: var(--history-unknown);
     border-radius: 1px;
   }
   .strip .mix {
-    background: #b08b43;
+    background: var(--history-warn);
   }
   .strip button.ok {
-    background: #31855d;
+    background: var(--history-ok);
   }
   .strip button.fail {
-    background: #bb4b58;
+    background: var(--history-down);
   }
 </style>
