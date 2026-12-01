@@ -1,5 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
+  import StatusBadge from "./StatusBadge.svelte";
   import { api, labels, percent, stamp, reasons, duration } from "./sites.js";
   import { poll } from "./monitoring.js";
   import { preferences, takeOverviewFullscreen } from "./interface.js";
@@ -128,17 +129,19 @@
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loaded}
-    <p>
-      Всего {sites.length}
-      {#each [...new Set( ["up", "partial", "down", "unknown", "disabled", ...sites.map((s) => s.status)] )] as status}
-        · {labels[status] || status}
-        {sites.filter((s) => s.status === status).length}{/each}
-    </p>
+    <div class="site-kpis" aria-label="Состояние сайтов">
+      <div><small>Всего сайтов</small><strong>{sites.length}</strong></div>
+      {#each ["up","partial","down","slow","unknown","waiting","disabled","incomplete_up","incomplete_down"] as status}
+        {#if ["up","partial","down"].includes(status)||sites.some(s=>s.status===status)}
+          <div><StatusBadge state={status} label={labels[status]}/><strong>{sites.filter(s=>s.status===status).length}</strong></div>
+        {/if}
+      {/each}
+    </div>
     <h2>Точки проверки</h2>
     <div class="points">
       {#each inventory.points as p (p.id)}{@const a = activity(p, sites)}
         <button on:click={() => openLog({ probe: p.id })}>
-          <strong><i class={a.state}></i>{p.name}</strong><small>
+          <strong>{p.name}</strong><StatusBadge state={a.state} label={states[a.state]}/><small>
             {states[a.state]} · сайтов {a.count}
           </small><small>{stamp(a.latest)}</small>
         </button>{/each}
@@ -176,10 +179,7 @@
     {/if}
     {#snippet row(s)}
       <article class:bad={problem(s)} class:good={s.status === "up"}>
-        <a href={detail(s)}>
-          <strong>{s.name}</strong> · {labels[s.status] ||
-            s.status}{s.maintenance ? " · Обслуживание" : ""}
-        </a>
+        <div class="site-head"><a href={detail(s)}><strong>{s.name}</strong></a><StatusBadge state={s.status} label={labels[s.status]}/>{#if s.maintenance}<StatusBadge state="maintenance"/>{/if}</div>
         <small>{s.address} · {s.host || "Без привязки"}</small>
         <small>
           Точки ↑{count(s, ["up", "slow"])} ↓{count(s, ["down"])} ?{s.points
@@ -313,6 +313,7 @@
 </div>
 
 <style>
+  .site-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px;margin:0 0 16px}.site-kpis>div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;display:grid;gap:7px;align-content:start}.site-kpis strong{font-size:25px;line-height:1.2}.site-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.site-head strong{font-size:15px}.points button{display:grid;gap:4px;justify-items:start;min-width:0;flex:1 1 150px}.rows .site-head{min-width:min(100%,180px)}
   .scroll {
     overflow: auto;
   }
