@@ -5,10 +5,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python scripts/check-version.py
+        env:
+          OSPULSE_PREVIOUS_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
       - run: pip install -r backend/requirements.txt -r agent/requirements.txt
       - run: python backend/manage.py test monitor
         env:
@@ -65,6 +69,8 @@ jobs:
       - run: npm install
       - run: npm test
       - run: npm run build
+        env:
+          OSPULSE_BUILD_REVISION: ${{ github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -107,7 +113,9 @@ jobs:
       - name: Build and publish frontend
         uses: docker/build-push-action@v6
         with:
-          context: ./frontend
+          context: .
+          file: frontend/Dockerfile
+          build-args: OSPULSE_BUILD_REVISION=${{ github.sha }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/ogsvnv/ospulse-frontend:sha-${{ github.sha }}

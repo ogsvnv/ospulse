@@ -48,7 +48,13 @@ git archive "$sha" | tar -x -C "$work"
 stage='parallel build'
 build_component(){
     local component=$1 image=$2
-    docker build --label "org.opencontainers.image.source=https://github.com/ogsvnv/ospulse" --label "org.opencontainers.image.revision=$sha" -t "$image" "$work/$component" 2>&1 | sed -u "s/^/[$component] /"
+    local context="$work/$component"
+    local args=()
+    if [[ "$component" == frontend ]]; then
+        context="$work"
+        args=(-f "$work/frontend/Dockerfile" --build-arg "OSPULSE_BUILD_REVISION=$sha")
+    fi
+    docker build "${args[@]}" --label "org.opencontainers.image.source=https://github.com/ogsvnv/ospulse" --label "org.opencontainers.image.revision=$sha" -t "$image" "$context" 2>&1 | sed -u "s/^/[$component] /"
 }
 echo "Параллельная сборка backend и frontend ($sha)"
 build_component backend "$backend" & pids+=("$!")

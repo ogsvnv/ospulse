@@ -28,6 +28,7 @@
     ["/api-tokens/", "API Token", "⚿"],
     ["/settings/", "Настройки", "⚙"],
     ["/admin/", "Администрирование", "◇"],
+    ["/about/", "О проекте", "ⓘ"],
   ];
   function closeDrawer() {
     drawer = false;

@@ -1,9 +1,11 @@
 FROM node:22-alpine AS build
-WORKDIR /src
-COPY package.json .
+WORKDIR /src/frontend
+COPY frontend/package.json .
 RUN npm install
-COPY . .
+COPY frontend/ .
+COPY CHANGELOG.md /src/CHANGELOG.md
+ARG OSPULSE_BUILD_REVISION
 RUN npm run build
 FROM nginx:alpine
-COPY --from=build /src/build /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /src/frontend/build /usr/share/nginx/html
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf

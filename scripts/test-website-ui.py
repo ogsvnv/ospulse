@@ -1,6 +1,6 @@
 """Exercise the built app on desktop and mobile against an isolated Django database."""
 
-import os, sys, threading, mimetypes
+import os, sys, threading, mimetypes, re
 from pathlib import Path
 from wsgiref.simple_server import make_server, WSGIRequestHandler
 import shutil
@@ -130,6 +130,11 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
         page.set_viewport_size({"width":390 if width > 800 else 1280,"height":700})
         assert page.get_by_label("Компактный режим").is_checked()
+        page.goto("http://127.0.0.1:45433/about/")
+        page.get_by_role("heading", name="О проекте", exact=True).wait_for()
+        for release in re.findall(r"^## (\d+\.\d+\.\d+)(?:[ \t]+[^\n]*)?$", (root / "CHANGELOG.md").read_text(), re.M):
+            page.locator("summary").filter(has_text=release).wait_for()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
         assert not errors, errors
         print("browser flow OK", width, flush=True)
         page.close()
