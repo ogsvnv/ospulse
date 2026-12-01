@@ -147,8 +147,10 @@ def run(check=False):
             time.sleep(1 if check else config["interval"])
             metrics, old, started = collect(old, started)
             try:
+                mode, _ = website_client.read_policy()
                 upload(config, {**metrics, 'modules': monitor.snapshot(),
-                                'website_probe':'enabled' if website_client.allowed_hosts() else 'disabled'})
+                                'website_probe':'enabled' if website_client.enabled(mode) else 'disabled',
+                                'website_probe_policy':mode})
                 if failed:
                     print("Upload recovered", flush=True)
                     failed = False
