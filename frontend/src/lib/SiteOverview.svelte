@@ -1,15 +1,23 @@
 <script>
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { api, labels, percent, stamp, reasons, duration } from "./sites.js";
   import { poll } from "./monitoring.js";
-  import { preferences } from "./interface.js";
-  import InterfaceControls from "./InterfaceControls.svelte";
+  import { preferences, takeOverviewFullscreen } from "./interface.js";
   export let inventory, openLog;
   let sites = [],
     loaded = false,
     error = "",
     wide = false,
-    container;
+    container, exitButton;
+  let native = false;
+  async function leaveFullscreen() {
+    wide = false;
+    container?.parentElement?.classList.remove("wide");
+    if (native && document.fullscreenElement === document.documentElement) {
+      native = false;
+      try { await document.exitFullscreen(); } catch {}
+    }
+  }
   onMount(() => {
     let active = true;
     const runner = poll(async () => {
@@ -29,30 +37,33 @@
         if (active) error = e.message;
       }
     });
+    const requested = takeOverviewFullscreen();
+    if (requested) {
+      native = requested.native && document.fullscreenElement === document.documentElement;
+      wide = true;
+      container.parentElement.classList.add("wide");
+      tick().then(() => exitButton?.focus());
+    }
     const sync = () => {
-      wide = !!document.fullscreenElement;
-      container.parentElement.classList.toggle("wide", wide);
+      if (native && !document.fullscreenElement) {
+        native = false;
+        wide = false;
+        container?.parentElement?.classList.remove("wide");
+      }
+    };
+    const escape = (event) => {
+      if (wide && event.key === "Escape") void leaveFullscreen();
     };
     document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("keydown", escape);
     return () => {
       active = false;
       runner.stop();
       document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("keydown", escape);
+      void leaveFullscreen();
     };
   });
-  async function fullscreen() {
-    if (wide) {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      wide = false;
-      container.parentElement.classList.remove("wide");
-    } else {
-      wide = true;
-      container.parentElement.classList.add("wide");
-      try {
-        await container.parentElement.requestFullscreen();
-      } catch {}
-    }
-  }
   const problem = (s) =>
     ["down", "partial", "incomplete_down"].includes(s.status);
   $: ordered = [...sites].sort(
@@ -108,12 +119,13 @@
     s.points.filter((p) => states.includes(p.status)).length;
 </script>
 
-<div bind:this={container} class:compact={$preferences.compact}>
-  <div class="controls">
-    <InterfaceControls /><button on:click={fullscreen}>
-      {wide ? "Выйти из полного экрана" : "Полный экран"}
-    </button>
-  </div>
+<div bind:this={container} data-overview-mode={$preferences.view} class:compact={$preferences.compact}>
+  {#if wide}
+    <div class="controls">
+      <button bind:this={exitButton} on:click={leaveFullscreen}>Выйти из полного экрана</button>
+      {#if !native}<small>Полноэкранный обзор внутри страницы</small>{/if}
+    </div>
+  {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loaded}
     <p>
