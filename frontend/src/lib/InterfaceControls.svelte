@@ -16,7 +16,7 @@
   }
 </script>
 
-<fieldset disabled={busy}>
+<fieldset disabled={busy} class="preferences-fields">
   {#if general}
     <label>
       <input
@@ -56,10 +56,8 @@
 
 <style>
   fieldset {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
+    display: grid;
+    gap: 6px;
     border: 0;
     padding: 0;
     min-width: 0;
@@ -68,11 +66,14 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    min-height: 44px;
+    min-height: 32px;
     gap: 6px;
+    justify-content: flex-start;
   }
+  label:has(select) { justify-content: space-between; }
   select {
     max-width: 100%;
-    min-height: 44px;
+    min-height: 32px;
   }
+  @media(max-width:800px){label,select{min-height:44px}}
 </style>
