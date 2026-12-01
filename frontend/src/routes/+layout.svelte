@@ -21,7 +21,6 @@
   let mounted = true;
   let checking = false;
   let verifiedAt = $state("");
-  let currentSection = $derived(links.find(([path])=>path === "/" ? page.url.pathname === "/" || page.url.pathname.startsWith("/servers/") : page.url.pathname.startsWith(path))?.[1] || "Рабочая область");
   let drawer = $state(false),
     toggle: HTMLButtonElement,
     panel: HTMLElement;
@@ -35,6 +34,10 @@
     ["/admin/", "Администрирование", "admin"],
     ["/about/", "О проекте", "info"],
   ];
+  let currentSection = $derived(links.find(([path])=>path === "/" ? page.url.pathname === "/" || page.url.pathname.startsWith("/servers/") : page.url.pathname.startsWith(path))?.[1] || "Рабочая область");
+  $effect(() => {
+    if (typeof document !== "undefined") document.documentElement.dataset.theme = isLogin || isPublic ? "dark" : $preferences.theme || "dark";
+  });
   function closeDrawer() {
     drawer = false;
     toggle?.focus();
@@ -94,15 +97,11 @@
     } finally { checking = false; }
   }
   onMount(() => {
-    const unsubscribe = preferences.subscribe(p => {
-      document.documentElement.dataset.theme = isLogin || isPublic ? "dark" : p.theme || "dark";
-    });
     verify();
     const timer = setInterval(verify, 10000);
     window.addEventListener("focus", verify);
     return () => {
       mounted = false;
-      unsubscribe();
       clearInterval(timer);
       window.removeEventListener("focus", verify);
     };
