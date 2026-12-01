@@ -259,7 +259,7 @@
     .setting input,.setting select {min-width:0;max-width:100%;}
     .setting input[type=number]{width:90px;}
     .setting p{font-size:13px;}
-    .setting a{color:#84c7ff;text-decoration:underline;}
+    .setting a{color:var(--accent);text-decoration:underline;}
     @media(max-width:800px){.setting button,.setting input:not([type=checkbox]),.setting select{min-height:44px}}
     .fields {
         display: flex;
