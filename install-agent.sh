@@ -109,8 +109,9 @@ finally:
 }
 configure_website_probe(){
  installed || return 1
- local hosts
- hosts=$(ask 'Разрешённые домены через пробел (введите - для отключения)' '-') || return 1
+ local hosts current
+ current=$("$app/venv/bin/python" "$app/website_client.py" --show-policy) || return 1
+ hosts=$(ask 'public — публичные сайты из Web UI; домены через пробел — список; - — отключить' "$current") || return 1
  "$app/venv/bin/python" "$app/website_client.py" "$hosts"
 }
 configure_modules(){

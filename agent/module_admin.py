@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from monitor_modules import CONFIG, MAX_SERVICES, UNIT, configuration
+from website_client import ensure_default_policy
 
 PRIORITY = (
     "ospulse-agent.service", "docker.service", "containerd.service",
@@ -62,7 +63,11 @@ def enable_all():
         print("Docker: сборщик включён")
     else:
         print("Docker: модуль включён, Docker Engine не обнаружен")
-    print("Все поддерживаемые дополнительные модули настроены.")
+    mode = ensure_default_policy(grp.getgrnam("ospulse").gr_gid)
+    print("Проверка сайтов: " + mode)
+    if mode == "invalid":
+        raise ValueError("Invalid local website policy")
+    print("Все поддерживаемые дополнительные модули настроены (локальные запреты сохранены).")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 
 import http.client
 import json
+import os
+import tempfile
 import threading
 import time
 import urllib.request
@@ -12,19 +14,76 @@ from website_probe import check_spec, execute, DOMAIN
 POLICY = Path("/etc/ospulse/website-probe.json")
 
 
-def allowed_hosts():
+def read_policy(path=None):
+    """Return mode and allowed hosts; malformed policies always fail closed."""
+    path = POLICY if path is None else path
     try:
-        data = json.loads(POLICY.read_text())
-        hosts = data["hosts"]
-        if (
-            isinstance(hosts, list)
-            and 1 <= len(hosts) <= 128
-            and all(isinstance(h, str) and DOMAIN.fullmatch(h) for h in hosts)
-        ):
-            return hosts
+        with path.open("rb") as stream:
+            raw = stream.read(32769)
+        if len(raw) > 32768:
+            raise ValueError("policy size")
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("policy object")
+        mode = data.get("mode", "allowlist")
+        if mode in ("public", "disabled") and set(data) == {"mode"}:
+            return mode, None if mode == "public" else []
+        if mode == "allowlist" and set(data) in ({"hosts"}, {"mode", "hosts"}):
+            hosts = data["hosts"]
+            if (isinstance(hosts, list) and 1 <= len(hosts) <= 128
+                    and all(isinstance(h, str) and DOMAIN.fullmatch(h) for h in hosts)):
+                return mode, hosts
+    except FileNotFoundError:
+        return "disabled", []
     except (OSError, ValueError, TypeError, KeyError):
         pass
-    return []
+    return "invalid", []
+
+
+def enabled(mode):
+    return mode in ("public", "allowlist")
+
+
+def parse_policy(value):
+    names = value.lower().split()
+    if names in (["-"], ["disabled"]):
+        return {"mode": "disabled"}
+    if names == ["public"]:
+        return {"mode": "public"}
+    if not 1 <= len(names) <= 128 or not all(DOMAIN.fullmatch(n) for n in names):
+        raise ValueError("Укажите public, - или полные доменные имена")
+    return {"mode": "allowlist", "hosts": list(dict.fromkeys(names))}
+
+
+def write_policy(data, gid, path=None):
+    """Called only by the local root management commands."""
+    path = POLICY if path is None else path
+    fd, tmp = tempfile.mkstemp(prefix=".website-probe-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(data, stream)
+            stream.write("\n")
+            os.fchown(stream.fileno(), 0, gid)
+            os.fchmod(stream.fileno(), 0o640)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def ensure_default_policy(gid, path=None):
+    """Explicit enable-all authorizes public mode only if no policy exists."""
+    path = POLICY if path is None else path
+    if not os.path.lexists(path):
+        write_policy({"mode": "public"}, gid, path)
+    return read_policy(path)[0]
+
+
+def policy_display():
+    mode, hosts = read_policy()
+    if mode == "allowlist":
+        return " ".join(hosts)
+    return "public" if mode == "public" else "-"
 
 
 def post(config, opener, path, data):
@@ -45,7 +104,12 @@ def process(task, allowed):
     if type(task["expires"]) not in (int, float) or task["expires"] <= time.time():
         return None
     check_spec(task["spec"])
-    return {"id": task["id"], "lease": task["lease"], "result": execute(task["spec"], allowed)}
+    # Broad public mode is for bounded website checks, not route diagnostics.
+    if allowed == [] or (allowed is None and task["spec"]["tool"] in ("ping", "traceroute")):
+        result = {"error": "policy_blocked", "http": None, "ms": None, "hops": []}
+    else:
+        result = execute(task["spec"], allowed)
+    return {"id": task["id"], "lease": task["lease"], "result": result}
 
 
 def start(config, opener):
@@ -53,13 +117,15 @@ def start(config, opener):
 
     def work():
         while not stop.wait(2):
-            allowed = allowed_hosts()
-            if not allowed:
+            mode, allowed = read_policy()
+            if not enabled(mode):
                 continue
             try:
                 task = post(config, opener, "claim", {})
                 if task:
-                    result = process(task, allowed)
+                    # Re-read after claiming in case the local operator disabled it.
+                    mode, allowed = read_policy()
+                    result = process(task, allowed if enabled(mode) else [])
                     if result:
                         post(config, opener, "result", result)
             except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
@@ -71,18 +137,16 @@ def start(config, opener):
 
 if __name__ == "__main__":
     import grp
-    import os
     import sys
-    import tempfile
 
-    names = sys.argv[1].lower().split()
-    if names == ["-"]:
-        POLICY.unlink(missing_ok=True)
+    if os.geteuid() != 0:
+        raise SystemExit("Требуются права root")
+    if len(sys.argv) != 2:
+        raise SystemExit("Укажите режим проверки")
+    if sys.argv[1] == "--show-policy":
+        print(policy_display())
     else:
-        if not 1 <= len(names) <= 128 or not all(DOMAIN.fullmatch(n) for n in names):
-            raise SystemExit("Укажите полные доменные имена")
-        with tempfile.NamedTemporaryFile(mode="w", dir=POLICY.parent, delete=False) as f:
-            json.dump({"hosts": names}, f)
-            os.fchown(f.fileno(), 0, grp.getgrnam("ospulse").gr_gid)
-            os.fchmod(f.fileno(), 0o640)
-        os.replace(f.name, POLICY)
+        try:
+            write_policy(parse_policy(sys.argv[1]), grp.getgrnam("ospulse").gr_gid)
+        except (ValueError, OSError, KeyError):
+            raise SystemExit("Не удалось сохранить политику проверки сайтов")

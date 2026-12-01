@@ -47,24 +47,26 @@ repo=unused
             self.assertEqual(path.stat().st_mode & 0o777, 0o640)
             self.assertEqual(list(path.parent.iterdir()), [path])
 
+    @patch("module_admin.ensure_default_policy", return_value="public")
     @patch("module_admin.subprocess.run")
     @patch("module_admin.os.access", return_value=False)
     @patch("module_admin.write_config")
     @patch("module_admin.grp.getgrnam")
     @patch("module_admin.discover_services", return_value=["ssh.service"])
     @patch("module_admin.configuration", return_value=(False, ["custom.service"]))
-    def test_enable_without_docker(self, config, discover, group, write, access, run):
+    def test_enable_without_docker(self, config, discover, group, write, access, run, policy):
         enable_all()
         self.assertEqual(write.call_args.args[1], ["custom.service", "ssh.service"])
         run.assert_not_called()
 
+    @patch("module_admin.ensure_default_policy", return_value="public")
     @patch("module_admin.subprocess.run")
     @patch("module_admin.os.access", return_value=True)
     @patch("module_admin.write_config")
     @patch("module_admin.grp.getgrnam")
     @patch("module_admin.discover_services", return_value=["docker.service"])
     @patch("module_admin.configuration", return_value=(False, []))
-    def test_enable_docker_timer_only(self, config, discover, group, write, access, run):
+    def test_enable_docker_timer_only(self, config, discover, group, write, access, run, policy):
         enable_all()
         self.assertEqual(run.call_args_list[0].args[0], ["/usr/bin/systemctl", "enable", "--now", "ospulse-docker-snapshot.timer"])
         self.assertEqual(run.call_count, 2)
