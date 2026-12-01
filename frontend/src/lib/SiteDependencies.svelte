@@ -84,14 +84,14 @@
     }
     div {
         padding: 10px 0;
-        border-bottom: 1px solid #304057;
+        border-bottom: 1px solid var(--line);
     }
     label {
         display: inline-block;
         margin: 5px;
     }
     figure {
-        border-left: 3px solid #405672;
+        border-left: 3px solid var(--line-strong);
         padding: 10px 14px;
         margin: 12px 0;
     }
