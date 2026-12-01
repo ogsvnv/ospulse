@@ -42,5 +42,5 @@
 {/each}
 </div>
 <style>
-.modules{display:grid;gap:14px}.modules header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.modules h2{margin:0;font-size:18px}.entry{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;border-top:1px solid #293b53;padding:12px 0;font-size:13px}.entry>div{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.entry small{display:block;color:#9baac0;margin-top:4px}.entry span{overflow-wrap:anywhere}
-.focus{outline:2px solid #65bdff}</style>
+.modules{display:grid;gap:14px}.modules header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.modules h2{margin:0;font-size:18px}.entry{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;border-top:1px solid var(--line);padding:12px 0;font-size:13px}.entry>div{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.entry small{display:block;color:var(--muted);margin-top:4px}.entry span{overflow-wrap:anywhere}
+.focus{outline:2px solid var(--accent)}</style>
