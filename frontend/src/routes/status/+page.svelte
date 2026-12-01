@@ -70,15 +70,15 @@
     .strip span {
         height: 16px;
         flex: 1;
-        background: #536177;
+        background: var(--history-unknown);
     }
     .strip .up {
-        background: #267b61;
+        background: var(--history-ok);
     }
     .strip .down {
-        background: #c44852;
+        background: var(--history-down);
     }
     .strip .partial {
-        background: #c38d31;
+        background: var(--history-warn);
     }
 </style>
