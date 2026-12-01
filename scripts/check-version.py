@@ -1,6 +1,8 @@
 import ast
 import json
 import re
+import os
+import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -18,5 +20,18 @@ assert python_version('agent/ospulse_agent.py') == version, 'Agent version misma
 assert python_version('backend/config/version.py') == version, 'Backend version mismatch'
 assert json.loads((root / 'frontend/package.json').read_text())['version'] == version, 'Frontend version mismatch'
 assert (root / 'README.md').read_text().splitlines()[0] == '# OSPulse · ' + version
-assert '## ' + version in (root / 'CHANGELOG.md').read_text()
+def releases(content):
+    return re.findall(r'^## (\d+\.\d+\.\d+)(?:[ \t]+[^\n]*)?
+print('OSPulse version:', version)
+, content, re.M)
+
+history = releases((root / 'CHANGELOG.md').read_text())
+assert len(history) == len(set(history)), 'Duplicate changelog version'
+assert history and history[0] == version, 'Current release must be first in CHANGELOG'
+assert history == sorted(history, key=lambda v: tuple(map(int, v.split('.'))), reverse=True), 'Release order'
+previous = os.environ.get('OSPULSE_PREVIOUS_REF', '')
+if previous and previous != '0' * 40:
+    assert re.fullmatch(r'[a-f0-9]{40}', previous), 'Invalid previous commit'
+    prior = subprocess.check_output(['git', 'show', previous + ':CHANGELOG.md'], cwd=root, text=True)
+    assert set(releases(prior)) <= set(history), 'Previous changelog releases were removed'
 print('OSPulse version:', version)
