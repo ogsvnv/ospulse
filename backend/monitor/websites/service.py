@@ -1,12 +1,13 @@
 """Website scheduling and leases. Writers lock the site before changing a cycle."""
 
+import os
 import math
 import uuid
 from datetime import timedelta
 from django.db import transaction
 from monitor.availability import TIMEOUT
 from monitor.models import Host
-from website_probe import DOMAIN, ERRORS, UNKNOWN, PHASES, public_ip, safe_headers, target
+from website_probe import DOMAIN, ERRORS, UNKNOWN, PHASES, public_ip, safe_headers, parse_target, local_origins
 from .models import CheckCycle, Website, WebsiteJob, WebsiteSpan
 
 CENTRAL = "Центральный сервер"
@@ -33,6 +34,16 @@ def capability(host, now):
     if not host.token_active or not host.last_seen or host.last_seen + TIMEOUT <= now:
         return "offline"
     return host.latest.get("website_probe", "unsupported")
+
+
+def origin_allowed(url, probe, host):
+    if url.port in (None, 80, 443):
+        return True
+    origin = url.scheme + "://" + url.netloc.lower()
+    if probe:
+        return bool(host and origin in host.latest.get("website_probe_origins", []))
+    hosts = [h.strip().lower() for h in os.getenv("OSPULSE_WEBSITE_HOSTS", "").split(",") if h.strip()]
+    return origin in local_origins() and (not hosts or url.hostname in hosts)
 
 
 def spec_for(site, tool):
@@ -157,11 +168,13 @@ def schedule(site, now, kind="scheduled", tool="http", probes=None):
         expires=now
         + timedelta(seconds=min(site.options["interval"] - 1, site.options["timeout"] + 10)),
     )
-    url = target(site.url)
+    url = parse_target(site.url)
     jobs = []
     for p in selected:
         host = hosts.get(p)
         offline = p and capability(host, now) != "enabled"
+        blocked = not origin_allowed(url, p, host)
+        unavailable = offline or blocked
         jobs.append(
             WebsiteJob(
                 cycle=cycle,
@@ -171,9 +184,9 @@ def schedule(site, now, kind="scheduled", tool="http", probes=None):
                 hosting_id_snapshot=site.hosting_id,
                 origin=url.scheme + "://" + url.netloc,
                 version=(host.agent_version or "") if host else "",
-                state="done" if offline else "queued",
-                received=now if offline else None,
-                result={"error": "probe_offline"} if offline else {},
+                state="done" if unavailable else "queued",
+                received=now if unavailable else None,
+                result={"error": "policy_blocked" if blocked else "probe_offline"} if unavailable else {},
             )
         )
     WebsiteJob.objects.bulk_create(jobs)
@@ -281,7 +294,7 @@ def clean_result(d):
             "canonical",
         }:
             raise ValueError
-        p = target(h["origin"])
+        p = parse_target(h["origin"])
         phases = h["phases"]
         if (
             not isinstance(phases, dict)

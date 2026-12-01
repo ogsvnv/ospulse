@@ -71,9 +71,10 @@ class WebsitePolicyTests(unittest.TestCase):
                              "policy_blocked")
         self.assertEqual(website_client.process(self.task(), [])["result"]["error"], "policy_blocked")
         execute.assert_not_called()
-        for url in ("http://127.0.0.1", "http://169.254.169.254", "http://example.com:8080"):
+        for url in ("http://127.0.0.1", "http://169.254.169.254"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 website_client.process(self.task(url), None)
+        self.assertEqual(website_client.process(self.task("http://example.com:8080"), None)["result"]["error"], "policy_blocked")
         execute.assert_not_called()
 
     @patch("website_probe.socket.getaddrinfo")
@@ -91,3 +92,16 @@ class WebsitePolicyTests(unittest.TestCase):
         group.return_value.gr_gid = 42
         module_admin.enable_all()
         ensure.assert_called_once_with(42)
+
+
+class ExactOriginTests(unittest.TestCase):
+    @patch.dict(os.environ, {"OSPULSE_WEBSITE_ORIGINS":
+                            "https://8.8.8.8:26449,https://[2606:4700:4700::1111]:8443"})
+    def test_exact_origins_and_local_host_policy(self):
+        from website_probe import target
+        for uri in ("https://8.8.8.8:26449", "https://[2606:4700:4700::1111]:8443"):
+            self.assertTrue(target(uri).port)
+        for uri in ("http://8.8.8.8:26449", "https://8.8.8.8:26450", "https://127.0.0.1:26449"):
+            with self.assertRaises(ValueError):
+                target(uri)
+        self.assertEqual(website_client.advertised_origins("allowlist",["8.8.8.8"]),["https://8.8.8.8:26449"])

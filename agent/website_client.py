@@ -9,9 +9,26 @@ import time
 import urllib.request
 from pathlib import Path
 from uuid import UUID
-from website_probe import check_spec, execute, DOMAIN
+from website_probe import check_spec, execute, DOMAIN, public_ip, local_origins, target, Failure
 
 POLICY = Path("/etc/ospulse/website-probe.json")
+
+
+def valid_host(host):
+    if not isinstance(host, str):
+        return False
+    if DOMAIN.fullmatch(host):
+        return True
+    try:
+        return public_ip(host) == host
+    except ValueError:
+        return False
+
+
+def advertised_origins(mode, hosts):
+    from urllib.parse import urlsplit
+    return [origin for origin in local_origins() if enabled(mode)
+            and (hosts is None or urlsplit(origin).hostname in hosts)]
 
 
 def read_policy(path=None):
@@ -31,7 +48,7 @@ def read_policy(path=None):
         if mode == "allowlist" and set(data) in ({"hosts"}, {"mode", "hosts"}):
             hosts = data["hosts"]
             if (isinstance(hosts, list) and 1 <= len(hosts) <= 128
-                    and all(isinstance(h, str) and DOMAIN.fullmatch(h) for h in hosts)):
+                    and all(valid_host(h) for h in hosts)):
                 return mode, hosts
     except FileNotFoundError:
         return "disabled", []
@@ -50,7 +67,7 @@ def parse_policy(value):
         return {"mode": "disabled"}
     if names == ["public"]:
         return {"mode": "public"}
-    if not 1 <= len(names) <= 128 or not all(DOMAIN.fullmatch(n) for n in names):
+    if not 1 <= len(names) <= 128 or not all(valid_host(n) for n in names):
         raise ValueError("Укажите public, - или полные доменные имена")
     return {"mode": "allowlist", "hosts": list(dict.fromkeys(names))}
 
@@ -104,6 +121,11 @@ def process(task, allowed):
     if type(task["expires"]) not in (int, float) or task["expires"] <= time.time():
         return None
     check_spec(task["spec"])
+    try:
+        target(task["spec"]["url"])
+    except Failure:
+        return {"id": task["id"], "lease": task["lease"],
+                "result": {"error": "policy_blocked", "http": None, "ms": None, "hops": []}}
     # Broad public mode is for bounded website checks, not route diagnostics.
     if allowed == [] or (allowed is None and task["spec"]["tool"] in ("ping", "traceroute")):
         result = {"error": "policy_blocked", "http": None, "ms": None, "hops": []}

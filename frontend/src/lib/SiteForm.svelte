@@ -16,6 +16,13 @@
     let codes = form.options.codes.map(([a, b]) => (a === b ? a : a + '-' + b)).join(',');
     let busy = false,
         error = '';
+    function originHint(value, point) {
+        try {
+            const url = new URL(value);
+            if (!url.port || ['80','443'].includes(url.port)) return '';
+            return point.origins?.includes(url.origin) ? ' · origin разрешён' : ' · origin не разрешён или агент требует обновления';
+        } catch { return ''; }
+    }
     async function submit() {
         if (busy) return;
         busy = true;
@@ -39,6 +46,7 @@
     <h2>{site ? 'Редактировать сайт' : 'Добавить сайт'}</h2>
     <div class="fields">
         <label>Название <input required maxlength="128" bind:value={form.name} /></label>
+        <small>Для нестандартного порта разрешите точный origin на выбранной точке через OSPULSE_WEBSITE_ORIGINS.</small>
         <label>URL <input required type="url" bind:value={form.url} /></label>
         <label>
             Сервер размещения <select bind:value={form.hosting}>
@@ -116,7 +124,7 @@
                     bind:group={form.probes}
                     disabled={p.capability !== 'enabled' && !site?.probes.includes(p.id)}
                 />
-                {p.name} · {labels[p.capability]}{p.policy ? ` · ${probePolicies[p.policy]}` : ''}
+                {p.name} · {labels[p.capability]}{p.policy ? ` · ${probePolicies[p.policy]}` : ''}{originHint(form.url,p)}
             </label>{/each}
     </fieldset>
     <details>

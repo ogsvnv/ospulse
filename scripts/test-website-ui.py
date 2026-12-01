@@ -57,7 +57,7 @@ with sync_playwright() as pw:
         or shutil.which("chromium"),
         args=["--no-sandbox", "--disable-dev-shm-usage"],
     )
-    for width in (1280, 390):
+    for width in (320, 390, 768, 1024, 1280, 1920):
         page = browser.new_page(viewport={"width": width, "height": 845})
         page.set_default_timeout(4500)
         page.context.add_cookies(
@@ -72,7 +72,30 @@ with sync_playwright() as pw:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto("http://127.0.0.1:45433/sites/")
-        page.get_by_role("button", name="Все сайты", exact=True).click()
+        def navigate(label):
+            if width <= 800:
+                page.get_by_role("button", name="☰ Меню").click()
+            page.get_by_role("navigation").get_by_role("link", name=label, exact=True).click()
+
+        for mode in ("list", "hosts", "noc", "cards"):
+            control = page.get_by_label("Вариант отображения информации")
+            control.select_option(mode)
+            page.wait_for_function("document.querySelector('fieldset')?.disabled === false")
+            page.reload()
+            page.wait_for_function("(mode) => document.querySelector('fieldset select')?.value === mode", arg=mode)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (mode,width)
+        page.get_by_label("Компактный режим").check()
+        page.get_by_role("button", name="Полный экран").click()
+        page.get_by_role("button", name="Выйти из полного экрана").click()
+        if width <= 800:
+            toggle = page.get_by_role("button", name="☰ Меню")
+            toggle.click()
+            page.keyboard.press("Escape")
+            assert toggle.evaluate("el => el === document.activeElement")
+        navigate("Все сайты")
+        page.go_back()
+        page.get_by_label("Вариант отображения информации").wait_for()
+        page.go_forward()
         page.get_by_role("button", name="+ Добавить сайт", exact=True).click()
         name = "Browser " + str(width)
         page.get_by_label("Название", exact=True).fill(name)
@@ -100,9 +123,13 @@ with sync_playwright() as pw:
             "Status Page",
             "Настройки",
         ):
-            page.get_by_role("button", name=tab, exact=True).click()
+            navigate(tab)
+        page.get_by_role("heading",name="Настройки",exact=True).wait_for()
+        page.get_by_role("combobox", name="Раздел", exact=True).select_option("Сайты")
         page.get_by_label("Хранение журнала, суток").wait_for()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
+        page.set_viewport_size({"width":390 if width > 800 else 1280,"height":700})
+        assert page.get_by_label("Компактный режим").is_checked()
         assert not errors, errors
         print("browser flow OK", width, flush=True)
         page.close()
@@ -110,5 +137,8 @@ with sync_playwright() as pw:
     public.goto("http://127.0.0.1:45433/status/")
     public.get_by_text("Страница не опубликована.").wait_for()
     print("anonymous status route OK")
+    public.goto("http://127.0.0.1:45433/login/")
+    public.get_by_role("button",name="Войти").wait_for()
+    assert public.get_by_role("navigation").count() == 0
     browser.close()
 server.shutdown()

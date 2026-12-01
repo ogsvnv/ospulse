@@ -13,10 +13,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from monitor.tokens import token_digest
 from monitor.models import Host
-from website_probe import TOOLS, UNKNOWN, check_spec
+from website_probe import TOOLS, UNKNOWN, check_spec, parse_target
 from .models import Website, WebsiteJob, WebsiteAudit
 from .reports import PERIODS, job_data, site_data
-from .service import CENTRAL, DEFAULTS, capability, claim, finish, invalidate, schedule, spec_for
+from .service import CENTRAL, DEFAULTS, capability, claim, finish, invalidate, schedule, spec_for, origin_allowed
 
 
 def invalid(msg):
@@ -59,7 +59,11 @@ def save_site(site, data, actor):
         or not 0 < opts["sla"] <= 100
     ):
         invalid("Проверьте SLA и пороги TLS")
-    site.url, site.options = data.get("url"), opts
+    site.url, site.options = data.get("url", site.url), opts
+    try:
+        url = parse_target(site.url)
+    except (ValueError, TypeError):
+        invalid("Укажите допустимый публичный HTTP(S)-адрес без логина, query и фрагмента")
     try:
         check_spec(spec_for(site, "http"))
     except (ValueError, TypeError):
@@ -97,6 +101,8 @@ def save_site(site, data, actor):
     hosts = Host.objects.in_bulk(p for p in probes if p)
     if any(p and p not in existing and capability(hosts.get(p), now) != "enabled" for p in probes):
         invalid("Новая точка должна быть на связи с включённым website_probe")
+    if not any(origin_allowed(url, p, hosts.get(p)) for p in probes):
+        invalid("Ни одна выбранная точка не разрешает этот origin. Настройте OSPULSE_WEBSITE_ORIGINS на исполнителе.")
     host_id = data.get("hosting")
     if host_id is not None and (
         type(host_id) is not int
@@ -136,12 +142,19 @@ def save_site(site, data, actor):
 def inventory(request):
     now = timezone.now()
     rows = [{"id": 0, "name": CENTRAL, "capability": "enabled", "last_seen": None}]
+    from .models import WebsiteWorkerHeartbeat
+    pulse = WebsiteWorkerHeartbeat.objects.filter(pk=1).values_list("seen", flat=True).first()
+    from website_probe import local_origins
+    rows[0]["origins"] = [value for value in local_origins() if origin_allowed(parse_target(value), 0, None)]
+    rows[0]["worker"] = "waiting" if not pulse else "offline" if pulse + timedelta(seconds=60) < now else "enabled"
     for h in Host.objects.order_by("name"):
         rows.append(
             {
                 "id": h.pk,
                 "name": h.name,
                 "capability": capability(h, now),
+                "online": capability(h, now) != "offline",
+                "origins": h.latest.get("website_probe_origins", []),
                 "module": h.latest.get("website_probe", "unsupported"),
                 "policy": h.latest.get("website_probe_policy"),
                 "last_seen": h.last_seen,
@@ -226,6 +239,11 @@ def integer(value):
 @api_view(["GET", "PUT", "DELETE"])
 def site_detail(request, pk):
     if request.method == "GET":
+        if request.GET.get("edit") == "1":
+            site = get_object_or_404(Website, pk=pk, archived=False)
+            return Response({"id": site.pk, "revision": site.revision, "url": site.url,
+                             "name": site.name, "enabled": site.enabled, "options": site.options,
+                             "hosting": site.hosting_id, "probes": site.probes})
         period = request.GET.get("period", "24h")
         if period not in PERIODS:
             invalid("Неизвестный период")

@@ -110,3 +110,7 @@ class WebsiteDependency(models.Model):
                 fields=["site", "host", "kind", "object_key"], name="website_dependency_unique"
             )
         ]
+
+
+class WebsiteWorkerHeartbeat(models.Model):
+    seen = models.DateTimeField()

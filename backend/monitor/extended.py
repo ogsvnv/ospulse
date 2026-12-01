@@ -38,6 +38,16 @@ def extended(data):
         if data['website_probe_policy'] not in ('public','allowlist','disabled','invalid'):
             raise ValueError
         updates['website_probe_policy'] = data['website_probe_policy']
+    if 'website_probe_origins' in data:
+        from website_probe import parse_target
+        origins = data['website_probe_origins']
+        if not isinstance(origins, list) or len(origins) > 64:
+            raise ValueError
+        for value in origins:
+            p = parse_target(value)
+            if p.path or not p.port or value != p.scheme + '://' + p.netloc.lower():
+                raise ValueError
+        updates['website_probe_origins'] = origins
     if 'inventory' in data:
         updates['inventory']=clean_object(data['inventory'],inventory_schema)
     if 'disks' in data:

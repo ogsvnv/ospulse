@@ -159,6 +159,12 @@ def job_data(j):
     }
 
 
+def job_origin(url):
+    from urllib.parse import urlsplit
+    p = urlsplit(url)
+    return p.scheme + "://" + p.netloc
+
+
 def site_data(site, now, detail=False, period="24h"):
     spans = defaultdict(list)
     for s in site.spans.filter(end__gt=now - timedelta(days=30)).order_by("start"):
@@ -214,7 +220,7 @@ def site_data(site, now, detail=False, period="24h"):
         "former_points": [item(p) for p in sorted(previous)],
         "id": site.pk,
         "name": site.name,
-        "url": site.url,
+        "url": job_origin(site.url),
         "hosting": site.hosting_id,
         "hosting_name": site.hosting.name if site.hosting_id else "",
         "points": probes,
