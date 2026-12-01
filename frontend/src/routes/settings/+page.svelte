@@ -6,8 +6,15 @@
   import InterfaceControls from "$lib/InterfaceControls.svelte";
   import SiteOperations from "$lib/SiteOperations.svelte";
   import AlertSettings from "$lib/AlertSettings.svelte";
-  import { requestOverviewFullscreen, cancelOverviewFullscreen } from "$lib/interface.js";
+  import { preferences, change, requestOverviewFullscreen, cancelOverviewFullscreen } from "$lib/interface.js";
   let seconds = 5, admin = false, loading = true, error = "", starting = false;
+  let themeBusy = false;
+  async function setTheme(value) {
+    themeBusy = true;
+    try { await change("theme", value); error = ""; }
+    catch (e) { error = e.message; }
+    finally { themeBusy = false; }
+  }
   onMount(async () => {
     seconds = readInterval();
     try {
@@ -50,6 +57,13 @@
       </select>
     </label>
     <InterfaceControls general />
+  </section>
+  <section class="card setting" id="appearance">
+    <h2>Внешний вид</h2>
+    <label class="row"><span>Тема оформления</span><select aria-label="Тема оформления" disabled={themeBusy} value={$preferences.theme} on:change={(e)=>setTheme(e.currentTarget.value)}>
+      <option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Системная</option>
+    </select></label>
+    <p class="muted description">Выбор сохраняется в вашем профиле.</p>
   </section>
   <section class="card setting" id="site-interface">
     <h2>Интерфейс обзора сайтов</h2>
