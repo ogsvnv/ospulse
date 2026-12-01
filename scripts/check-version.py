@@ -20,10 +20,9 @@ assert python_version('agent/ospulse_agent.py') == version, 'Agent version misma
 assert python_version('backend/config/version.py') == version, 'Backend version mismatch'
 assert json.loads((root / 'frontend/package.json').read_text())['version'] == version, 'Frontend version mismatch'
 assert (root / 'README.md').read_text().splitlines()[0] == '# OSPulse · ' + version
+
 def releases(content):
-    return re.findall(r'^## (\d+\.\d+\.\d+)(?:[ \t]+[^\n]*)?
-print('OSPulse version:', version)
-, content, re.M)
+    return re.findall(r'^## (\d+\.\d+\.\d+)(?:[ \t]+[^\n]*)?$', content, re.M)
 
 history = releases((root / 'CHANGELOG.md').read_text())
 assert len(history) == len(set(history)), 'Duplicate changelog version'
