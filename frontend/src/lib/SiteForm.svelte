@@ -1,5 +1,5 @@
 <script>
-    import { api, labels, codeRanges } from './sites.js';
+    import { api, labels, codeRanges, probePolicies } from './sites.js';
     export let site, inventory, hosting, saved, cancel;
     let form = site
         ? structuredClone(site)
@@ -95,6 +95,7 @@
     </div>
     <fieldset>
         <legend>Проверять с</legend>
+        <p>Публичные точки принимают назначенные здесь сайты. Точки с локальным списком проверяют только разрешённые на узле домены.</p>
         <button
             type="button"
             on:click={() =>
@@ -115,7 +116,7 @@
                     bind:group={form.probes}
                     disabled={p.capability !== 'enabled' && !site?.probes.includes(p.id)}
                 />
-                {p.name} · {labels[p.capability]}
+                {p.name} · {labels[p.capability]}{p.policy ? ` · ${probePolicies[p.policy]}` : ''}
             </label>{/each}
     </fieldset>
     <details>
