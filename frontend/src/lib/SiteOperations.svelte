@@ -23,9 +23,10 @@
         publicName = '',
         group = 'Сервисы';
     async function read() {
-        if (['Обзор', 'Периоды обслуживания', 'Status Page'].includes(tab)) {
+        if (['Обзор', 'Периоды обслуживания', 'Status Page', 'Настройки'].includes(tab)) {
             totals = await api('overview/');
             catalog = totals.sites;
+            if (siteChoice == null || !catalog.some(s => s.id === siteChoice)) siteChoice = catalog[0]?.id;
         }
         if (tab === 'Периоды обслуживания') items = await api('windows/');
         if (tab === 'Инциденты' || tab === 'Обзор') items = await api('incidents/');
@@ -82,6 +83,70 @@
         if (!r.ok) throw Error('Для подтверждения нужны права администратора');
     }
 </script>
+
+{#snippet publication()}
+        <section class="card setting" id="publication">
+            <h2>Status Page</h2>
+            <div class="fields">
+                <label>
+                    Сайт <select bind:value={siteChoice}>
+                        {#each catalog as s}<option value={s.id}>{s.name}</option>{/each}
+                    </select>
+                </label>
+                <label>Публичное название <input bind:value={publicName} maxlength="100" /></label><label>
+                    Группа <input bind:value={group} maxlength="80" />
+                </label>
+            </div>
+            <button
+                disabled={busy || siteChoice == null || !publicName.trim() || !group.trim() || pub.some((r) => r.site === siteChoice)}
+                on:click={() => {
+                    pub = [...pub, { site: siteChoice, label: publicName.trim(), group: group.trim() }];
+                    publicName = '';
+                }}
+            >
+                Добавить на страницу
+            </button>
+            {#each pub as row}<p>
+                    {row.group} / {row.label}
+                    <button on:click={() => (pub = pub.filter((r) => r !== row))}>Скрыть</button>
+                </p>{/each}
+            <label>
+                <input type="checkbox" bind:checked={cfg.publication} /> Опубликовать выбранные названия и статусы
+            </label> <button disabled={busy} on:click={save}>{tab === 'Настройки' ? 'Сохранить настройки сайтов' : 'Сохранить'}</button>
+            <a href="/status/">Открыть страницу</a>
+        </section>
+{/snippet}
+{#snippet monitoringSettings()}
+        <section class="card setting" id="site-monitoring">
+            <h2>Мониторинг сайтов</h2>
+            <div class="fields">
+                <label>
+                    Хранение журнала, суток <input
+                        type="number"
+                        min="1"
+                        max="365"
+                        bind:value={cfg.retention}
+                    />
+                </label>
+                <label>
+                    Окно корреляции, с <input
+                        type="number"
+                        min="1"
+                        max="1800"
+                        bind:value={cfg.correlation_seconds}
+                    />
+                </label>
+                <label>
+                    Минимум событий <input type="number" min="2" max="20" bind:value={cfg.minimum_events} />
+                </label>
+            </div>
+            <button disabled={busy} on:click={save}>Сохранить настройки сайтов</button>
+            <p>
+                Интервалы 30, 60, 120 и 300 с. Таймаут до 25 с. До 4 редиректов. HTTP(S) на публичных адресах,
+                порты 80/443 или явно разрешённый origin.
+            </p>
+        </section>
+{/snippet}
 
 {#if error}<p role="alert">{error}</p>{/if}
 {#if data}
@@ -178,66 +243,10 @@
                     </button>{/if}
             </p>{/each}
     {:else if tab === 'Status Page'}
-        <div class="card">
-            <h3>Публичная страница</h3>
-            <div class="fields">
-                <label>
-                    Сайт <select bind:value={siteChoice}>
-                        {#each catalog as s}<option value={s.id}>{s.name}</option>{/each}
-                    </select>
-                </label>
-                <label>Публичное название <input bind:value={publicName} maxlength="100" /></label><label>
-                    Группа <input bind:value={group} maxlength="80" />
-                </label>
-            </div>
-            <button
-                disabled={!publicName.trim() || !group.trim() || pub.some((r) => r.site === siteChoice)}
-                on:click={() => {
-                    pub = [...pub, { site: siteChoice, label: publicName.trim(), group: group.trim() }];
-                    publicName = '';
-                }}
-            >
-                Добавить на страницу
-            </button>
-            {#each pub as row}<p>
-                    {row.group} / {row.label}
-                    <button on:click={() => (pub = pub.filter((r) => r !== row))}>Скрыть</button>
-                </p>{/each}
-            <label>
-                <input type="checkbox" bind:checked={cfg.publication} /> Опубликовать выбранные названия и статусы
-            </label> <button disabled={busy} on:click={save}>Сохранить</button>
-            <a href="/status/">Открыть страницу</a>
-        </div>
+        {@render publication()}
     {:else if tab === 'Настройки'}
-        <div class="card">
-            <div class="fields">
-                <label>
-                    Хранение журнала, суток <input
-                        type="number"
-                        min="1"
-                        max="365"
-                        bind:value={cfg.retention}
-                    />
-                </label>
-                <label>
-                    Окно корреляции, с <input
-                        type="number"
-                        min="1"
-                        max="1800"
-                        bind:value={cfg.correlation_seconds}
-                    />
-                </label>
-                <label>
-                    Минимум событий <input type="number" min="2" max="20" bind:value={cfg.minimum_events} />
-                </label>
-            </div>
-            <button disabled={busy} on:click={save}>Сохранить</button>
-            <a href="/alerts/">Правила и получатели Telegram</a>
-            <p>
-                Интервалы 30, 60, 120 и 300 с. Таймаут до 25 с. До 4 редиректов. HTTP(S) на публичных адресах,
-                порты 80/443 или явно разрешённый origin.
-            </p>
-        </div>
+        {@render monitoringSettings()}
+        {@render publication()}
     {/if}
 {/if}
 
@@ -245,6 +254,13 @@
     .card {
         margin: 12px 0;
     }
+    .setting .fields { display:grid; gap:8px; }
+    .setting .fields label { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+    .setting input,.setting select {min-width:0;max-width:100%;}
+    .setting input[type=number]{width:90px;}
+    .setting p{font-size:13px;}
+    .setting a{color:#84c7ff;text-decoration:underline;}
+    @media(max-width:800px){.setting button,.setting input:not([type=checkbox]),.setting select{min-height:44px}}
     .fields {
         display: flex;
         flex-wrap: wrap;

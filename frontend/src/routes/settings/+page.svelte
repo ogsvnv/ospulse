@@ -1,57 +1,86 @@
 <script>
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { goto } from "$app/navigation";
   import { getSession } from "$lib/auth.js";
-  import {
-    intervals,
-    readInterval,
-    setIntervalPreference,
-  } from "$lib/monitoring.js";
+  import { intervals, readInterval, setIntervalPreference } from "$lib/monitoring.js";
   import InterfaceControls from "$lib/InterfaceControls.svelte";
   import SiteOperations from "$lib/SiteOperations.svelte";
-  let category = "Общие",
-    seconds = 5,
-    admin = false;
+  import AlertSettings from "$lib/AlertSettings.svelte";
+  import { requestOverviewFullscreen, cancelOverviewFullscreen } from "$lib/interface.js";
+  let seconds = 5, admin = false, loading = true, error = "", starting = false;
   onMount(async () => {
-    if (location.search.includes("sites")) category = "Сайты";
     seconds = readInterval();
-    admin = (await getSession()).can_manage_tokens;
+    try {
+      admin = (await getSession()).can_manage_tokens;
+    } catch (e) { error = e.message; }
+    finally { loading = false; }
+    await tick();
+    const anchors = ["general", "site-interface", "site-monitoring", "publication", "alert-rules", "telegram"];
+    const hash = location.hash.slice(1);
+    const target = anchors.includes(hash) ? hash : new URLSearchParams(location.search).has("sites") ? "site-interface" : "";
+    if (target) {
+      const section = document.getElementById(target);
+      section?.scrollIntoView();
+      section?.querySelector("summary")?.focus({preventScroll:true});
+    }
   });
+  async function fullscreen() {
+    if (starting) return;
+    starting = true;
+    try {
+      await requestOverviewFullscreen();
+      await goto("/sites/");
+    } catch (e) {
+      await cancelOverviewFullscreen();
+      error = e.message || "Не удалось открыть обзор";
+    } finally { starting = false; }
+  }
 </script>
 
+<svelte:head><title>Настройки · OSPulse</title></svelte:head>
 <h1>Настройки</h1>
-<label>
-  Раздел <select bind:value={category}>
-    {#each ["Общие", "Сайты", "Проблемы и уведомления"] as name}<option>
-        {name}
-      </option>{/each}
-  </select>
-</label>
-{#if category === "Общие"}<h2>Интерфейс</h2>
-  <label>
-    Обновление <select
-      bind:value={seconds}
-      on:change={() => setIntervalPreference(seconds)}
-    >
-      {#each intervals as n}<option value={n}>{n} сек.</option>{/each}
-    </select>
-  </label><InterfaceControls general />
-{:else if category === "Сайты"}<h2>Интерфейс обзора</h2>
-  <InterfaceControls />
-  <p class="muted">
-    Карточки показывают метрики каждого сайта. Список подходит для просмотра
-    истории. Группы объединяют сайты по серверу размещения. NOC Dashboard
-    выделяет текущие сбои.
-  </p>
-  {#if admin}<h2>Мониторинг</h2>
-    <SiteOperations
-      tab="Настройки"
-      sites={[]}
-      inventory={{ points: [] }}
-      openLog={() => {}}
-    />{/if}
-{:else}{#if admin}<p><a href="/alerts/?tab=rules">Триггеры и пороги →</a></p>
-    <p><a href="/alerts/?tab=telegram">Telegram и получатели →</a></p>{/if}<a
-    href="/alerts/"
-  >
-    Открыть проблемы →
-  </a>{/if}
+{#if error}<p role="alert">{error}</p>{/if}
+<div class="settings-grid">
+  <section class="card setting" id="general">
+    <h2>Общие настройки</h2>
+    <label class="row">
+      <span>Обновление</span>
+      <select bind:value={seconds} on:change={() => setIntervalPreference(seconds)}>
+        {#each intervals as n}<option value={n}>{n} сек.</option>{/each}
+      </select>
+    </label>
+    <InterfaceControls general />
+  </section>
+  <section class="card setting" id="site-interface">
+    <h2>Интерфейс обзора сайтов</h2>
+    <InterfaceControls />
+    <p class="muted description">Выбранный вид применяется в обзоре сайтов и сохраняется в профиле.</p>
+    <button disabled={starting} on:click={fullscreen}>Полный экран</button>
+    <small class="muted hint">Открыть обзор сайтов во весь экран.</small>
+  </section>
+  {#if loading}<p role="status">Загрузка настроек…</p>
+  {:else if admin}
+    <SiteOperations tab="Настройки" sites={[]} inventory={{ points: [] }} openLog={() => {}} />
+    <AlertSettings />
+  {/if}
+  <section class="card setting" id="problems">
+    <h2>Проблемы и уведомления</h2>
+    <p><a href="/alerts/">Открыть проблемы →</a></p>
+    {#if admin}<p><a href="/alerts/?tab=history">История доставки →</a></p>{/if}
+  </section>
+</div>
+
+<style>
+  h1{margin:0 0 16px}
+  .settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;align-items:start}
+  .settings-grid :global(.setting){min-width:0;margin:0;padding:14px;overflow-wrap:anywhere;scroll-margin-top:12px}
+  .settings-grid :global(.setting h2){font-size:17px;margin:0 0 12px}
+  .settings-grid :global(.setting input:not([type=checkbox])),.settings-grid :global(.setting select){min-width:0;max-width:100%;background:#102034;color:#e3eaf5;border:1px solid #405672;border-radius:6px;padding:7px}
+  .settings-grid :global(.wide-setting){grid-column:1/-1}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;flex-wrap:wrap}
+  .description,.hint{font-size:13px;line-height:1.45}
+  .hint{display:block;margin-top:8px}
+  .setting a{color:#84c7ff;text-decoration:underline}
+  @media(min-width:1450px){.settings-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(max-width:800px){.settings-grid{grid-template-columns:1fr}.row,.row select,button{min-height:44px}}
+</style>

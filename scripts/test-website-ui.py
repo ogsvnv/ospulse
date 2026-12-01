@@ -28,6 +28,9 @@ user, _ = get_user_model().objects.get_or_create(
 )
 client = Client()
 client.force_login(user)
+staff_user, _ = get_user_model().objects.get_or_create(username="staff-settings", defaults={"is_staff":True})
+staff_client = Client()
+staff_client.force_login(staff_user)
 app = get_wsgi_application()
 build = root / "frontend/build"
 
@@ -77,16 +80,32 @@ with sync_playwright() as pw:
                 page.get_by_role("button", name="☰ Меню").click()
             page.get_by_role("navigation").get_by_role("link", name=label, exact=True).click()
 
+        page.locator("[data-overview-mode]").wait_for()
+        assert page.get_by_label("Вариант отображения информации").count() == 0
+        assert page.get_by_label("Компактный режим").count() == 0
+        assert page.get_by_label("Проблемные сайты сверху").count() == 0
+        assert page.get_by_role("button", name="Полный экран", exact=True).count() == 0
         for mode in ("list", "hosts", "noc", "cards"):
+            navigate("Настройки")
             control = page.get_by_label("Вариант отображения информации")
             control.select_option(mode)
-            page.wait_for_function("document.querySelector('fieldset')?.disabled === false")
+            page.wait_for_function("(mode) => {const e=document.querySelector('#site-interface select'); return e?.value===mode && !e.closest('fieldset').disabled}", arg=mode)
             page.reload()
-            page.wait_for_function("(mode) => document.querySelector('fieldset select')?.value === mode", arg=mode)
+            page.wait_for_function("(mode) => document.querySelector('#site-interface select')?.value === mode", arg=mode)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (mode,width)
+            navigate("Сайты")
+            page.locator('[data-overview-mode="'+mode+'"]').wait_for()
+        navigate("Настройки")
         page.get_by_label("Компактный режим").check()
-        page.get_by_role("button", name="Полный экран").click()
+        page.wait_for_function("!document.querySelector('#site-interface fieldset')?.disabled")
+        # A browser without Fullscreen API must still get the CSS presentation.
+        if width == 320:
+            page.evaluate("document.documentElement.requestFullscreen = undefined")
+        page.get_by_role("button", name="Полный экран", exact=True).click()
+        page.get_by_role("button", name="Выйти из полного экрана").wait_for()
+        page.locator(".overview-frame.wide").wait_for()
         page.get_by_role("button", name="Выйти из полного экрана").click()
+        page.locator(".overview-frame.wide").wait_for(state="detached")
         if width <= 800:
             toggle = page.get_by_role("button", name="☰ Меню")
             toggle.click()
@@ -94,7 +113,7 @@ with sync_playwright() as pw:
             assert toggle.evaluate("el => el === document.activeElement")
         navigate("Все сайты")
         page.go_back()
-        page.get_by_label("Вариант отображения информации").wait_for()
+        page.locator("[data-overview-mode]").wait_for()
         page.go_forward()
         page.get_by_role("button", name="+ Добавить сайт", exact=True).click()
         name = "Browser " + str(width)
@@ -125,8 +144,18 @@ with sync_playwright() as pw:
         ):
             navigate(tab)
         page.get_by_role("heading",name="Настройки",exact=True).wait_for()
-        page.get_by_role("combobox", name="Раздел", exact=True).select_option("Сайты")
+        assert page.get_by_role("combobox", name="Раздел", exact=True).count() == 0
+        for heading in ("Общие настройки", "Интерфейс обзора сайтов", "Мониторинг сайтов", "Status Page", "Триггеры и пороги", "Telegram и получатели"):
+            page.get_by_role("heading", name=heading, exact=True).wait_for()
         page.get_by_label("Хранение журнала, суток").wait_for()
+        page.locator("#alert-rules summary").click()
+        page.get_by_role("button",name="Сохранить правила",exact=True).wait_for()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), ("rules",width)
+        page.locator("#alert-rules summary").click()
+        page.locator("#telegram summary").click()
+        page.get_by_role("button",name="Сохранить Telegram",exact=True).wait_for()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), ("telegram",width)
+        page.locator("#telegram summary").click()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
         page.set_viewport_size({"width":390 if width > 800 else 1280,"height":700})
         assert page.get_by_label("Компактный режим").is_checked()
@@ -138,6 +167,23 @@ with sync_playwright() as pw:
         assert not errors, errors
         print("browser flow OK", width, flush=True)
         page.close()
+    staff = browser.new_page(viewport={"width":390,"height":845})
+    staff.context.add_cookies([dict(name="sessionid",value=staff_client.cookies["sessionid"].value,url="http://127.0.0.1:45433")])
+    staff.goto("http://127.0.0.1:45433/settings/")
+    staff.get_by_label("Вариант отображения информации").wait_for()
+    assert staff.get_by_label("Вариант отображения информации").input_value() == "cards"
+    assert not staff.get_by_label("Компактный режим").is_checked()
+    assert staff.locator("#alert-rules,#telegram,#site-monitoring,#publication").count() == 0
+    staff.close()
+    legacy = browser.new_page()
+    legacy.context.add_cookies([dict(name="sessionid",value=client.cookies["sessionid"].value,url="http://127.0.0.1:45433")])
+    legacy.goto("http://127.0.0.1:45433/alerts/?tab=rules")
+    legacy.wait_for_url("**/settings/#alert-rules")
+    legacy.get_by_role("button",name="Сохранить правила",exact=True).wait_for()
+    legacy.goto("http://127.0.0.1:45433/alerts/?tab=telegram")
+    legacy.wait_for_url("**/settings/#telegram")
+    legacy.get_by_role("button",name="Сохранить Telegram",exact=True).wait_for()
+    legacy.close()
     public = browser.new_page()
     public.goto("http://127.0.0.1:45433/status/")
     public.get_by_text("Страница не опубликована.").wait_for()
