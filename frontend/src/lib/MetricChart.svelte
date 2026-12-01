@@ -42,5 +42,5 @@
     {:else}<p class="muted">Нет измерений за период</p>{/if}
 </section>
 <style>
-.chart{min-width:0;padding:14px}.chart-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.chart-heading strong{font-size:20px;color:var(--text);font-weight:650}.chart h3{margin:0 0 10px;font-size:16px}.chart svg{width:100%;display:block;background:#101a2b;border-radius:8px;touch-action:pan-y}.chart text{fill:#9baac0;font-size:10px}.chart input{width:100%;accent-color:#58a6ff}.tooltip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px}.tooltip small{color:#9baac0}.tooltip strong{color:#e3eaf5}
+.chart{min-width:0;padding:14px}.chart-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.chart-heading strong{font-size:20px;color:var(--text);font-weight:650}.chart h3{margin:0 0 10px;font-size:16px}.chart svg{width:100%;display:block;background:var(--chart-bg);border-radius:8px;touch-action:pan-y}.chart text{fill:var(--muted);font-size:10px}.chart input{width:100%;accent-color:var(--accent)}.tooltip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px}.tooltip small{color:var(--muted)}.tooltip strong{color:var(--text)}
 </style>
