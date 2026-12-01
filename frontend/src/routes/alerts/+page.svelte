@@ -47,7 +47,7 @@
             const session=await getSession();
             if(!session.authenticated){redirectToLogin();return}
             csrf=session.csrf_token;admin=!!session.can_manage_tokens;
-            if(admin)config=await api('config/');
+            if(admin){config=await api('config/');const initial=new URLSearchParams(location.search).get('tab');if(initial==='rules'||initial==='telegram')tab=initial}
             if(new URLSearchParams(location.search).has('problem'))problemState='';
             await refresh();
         }catch(e){error=e instanceof Error?e.message:'Ошибка загрузки'}

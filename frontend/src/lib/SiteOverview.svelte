@@ -1,0 +1,419 @@
+<script>
+  import { onMount } from "svelte";
+  import { api, labels, percent, stamp, reasons, duration } from "./sites.js";
+  import { poll } from "./monitoring.js";
+  import { preferences } from "./interface.js";
+  import InterfaceControls from "./InterfaceControls.svelte";
+  export let inventory, openLog;
+  let sites = [],
+    loaded = false,
+    error = "",
+    wide = false,
+    container;
+  onMount(() => {
+    let active = true;
+    const runner = poll(async () => {
+      try {
+        const rows = [];
+        let cursor = 0;
+        do {
+          const batch = await api("dashboard/?after=" + cursor);
+          if (!active) return;
+          rows.push(...batch.items);
+          cursor = batch.next;
+        } while (cursor !== null);
+        sites = rows;
+        loaded = true;
+        error = "";
+      } catch (e) {
+        if (active) error = e.message;
+      }
+    });
+    const sync = () => {
+      wide = !!document.fullscreenElement;
+      container.parentElement.classList.toggle("wide", wide);
+    };
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      active = false;
+      runner.stop();
+      document.removeEventListener("fullscreenchange", sync);
+    };
+  });
+  async function fullscreen() {
+    if (wide) {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      wide = false;
+      container.parentElement.classList.remove("wide");
+    } else {
+      wide = true;
+      container.parentElement.classList.add("wide");
+      try {
+        await container.parentElement.requestFullscreen();
+      } catch {}
+    }
+  }
+  const problem = (s) =>
+    ["down", "partial", "incomplete_down"].includes(s.status);
+  $: ordered = [...sites].sort(
+    (a, b) =>
+      ($preferences.problems_first
+        ? Number(problem(b)) - Number(problem(a))
+        : 0) ||
+      a.name.localeCompare(b.name, "ru") ||
+      a.id - b.id,
+  );
+  $: groups = [...new Set(ordered.map((s) => s.hosting))];
+  $: measurements = sites
+    .flatMap((s) => s.points)
+    .filter((p) => p.fresh && !p.error && p.ms != null);
+  function activity(p, rows) {
+    const assigned = rows.filter(
+      (s) => s.enabled && s.points.some((x) => x.probe === p.id),
+    );
+    const observations = assigned.map((s) =>
+      s.points.find((x) => x.probe === p.id),
+    );
+    const latest = observations
+      .map((x) => x.at)
+      .filter(Boolean)
+      .sort()
+      .at(-1);
+    let state = p.capability;
+    if (state === "enabled")
+      state = !assigned.length
+        ? "idle"
+        : p.worker === "offline"
+          ? "offline"
+          : p.worker !== "waiting" && observations.some((x) => x.fresh)
+            ? "working"
+            : latest
+              ? "late"
+              : "waiting";
+    return { state, latest, count: assigned.length };
+  }
+  const states = {
+    late: "Результат устарел",
+    idle: "Нет назначений",
+    ...labels,
+    working: "Выполняет проверки",
+    waiting: "Ожидание результата",
+  };
+  $: known = sites.filter((s) =>
+    ["up", "down", "partial", "slow"].includes(s.status),
+  );
+  $: available = known.filter((s) => ["up", "slow"].includes(s.status)).length;
+  const detail = (s) => "/sites/?site=" + s.id;
+  const count = (s, states) =>
+    s.points.filter((p) => states.includes(p.status)).length;
+</script>
+
+<div bind:this={container} class:compact={$preferences.compact}>
+  <div class="controls">
+    <InterfaceControls /><button on:click={fullscreen}>
+      {wide ? "Выйти из полного экрана" : "Полный экран"}
+    </button>
+  </div>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if loaded}
+    <p>
+      Всего {sites.length}
+      {#each [...new Set( ["up", "partial", "down", "unknown", "disabled", ...sites.map((s) => s.status)] )] as status}
+        · {labels[status] || status}
+        {sites.filter((s) => s.status === status).length}{/each}
+    </p>
+    <h2>Точки проверки</h2>
+    <div class="points">
+      {#each inventory.points as p (p.id)}{@const a = activity(p, sites)}
+        <button on:click={() => openLog({ probe: p.id })}>
+          <strong><i class={a.state}></i>{p.name}</strong><small>
+            {states[a.state]} · сайтов {a.count}
+          </small><small>{stamp(a.latest)}</small>
+        </button>{/each}
+    </div>
+    {#if $preferences.view === "noc"}
+      <h2>Центр мониторинга</h2>
+      <p>
+        Полностью доступны {known.length
+          ? percent((100 * available) / known.length)
+          : "Нет данных"} · {available} из {known.length} сайтов с подтверждённым
+        состоянием
+      </p>
+      <p>
+        Работающих точек {inventory.points.filter(
+          (p) => activity(p, sites).state === "working",
+        ).length} · Средний отклик {measurements.length
+          ? (
+              measurements.reduce((n, p) => n + p.ms, 0) / measurements.length
+            ).toFixed(0) + " мс"
+          : "Нет данных"} ({measurements.length} последних успешных измерений по парам
+        сайт–точка)
+      </p>
+      <h3>Проблемные сайты</h3>
+      {#each ordered.filter(problem) as s}<article>
+          <strong>{s.name}</strong> · {labels[s.status]} · {s.host ||
+            "Без привязки"} · {duration(
+            s.since ? (Date.now() - Date.parse(s.since)) / 1000 : null,
+          )}
+          {#each s.points.filter((p) => p.status === "down") as p}<small>
+              {inventory.points.find((x) => x.id === p.probe)?.name} · {reasons[
+                p.error
+              ] || "Ошибка проверки"}
+            </small>{/each}<a href={detail(s)}>Диагностика →</a>
+        </article>{:else}<p>Проблемных сайтов нет</p>{/each}
+    {/if}
+    {#snippet row(s)}
+      <article class:bad={problem(s)} class:good={s.status === "up"}>
+        <a href={detail(s)}>
+          <strong>{s.name}</strong> · {labels[s.status] ||
+            s.status}{s.maintenance ? " · Обслуживание" : ""}
+        </a>
+        <small>{s.address} · {s.host || "Без привязки"}</small>
+        <small>
+          Точки ↑{count(s, ["up", "slow"])} ↓{count(s, ["down"])} ?{s.points
+            .length - count(s, ["up", "slow", "down"])}
+        </small>
+        {#each ["24h", "30d"] as w}<small>
+            Uptime {w === "24h" ? "24 ч" : "30 дн."}
+            {percent(s.windows[w].uptime)} · покрытие {percent(
+              s.windows[w].coverage,
+            )}
+          </small>{/each}
+        <small>
+          Последняя проверка {stamp(
+            s.points
+              .map((p) => p.at)
+              .filter(Boolean)
+              .sort()
+              .at(-1),
+          )}
+        </small>
+        {#each s.points as p}<details>
+            <summary>
+              {inventory.points.find((x) => x.id === p.probe)?.name ||
+                "#" + p.probe} · HTTP {p.http ?? "—"} · {p.ms ?? "—"} мс
+            </summary>{labels[p.status]} · {reasons[p.error] || ""} · TLS {stamp(
+              p.tls ? p.tls * 1000 : null,
+            )}
+          </details>{/each}
+        <div class="strip" aria-label="История за сутки">
+          {#each s.history as b}<button
+              class:ok={b.uptime === 100 &&
+                b.coverage >= 99.99 &&
+                !b.partial &&
+                !b.slow}
+              class:mix={b.coverage > 0}
+              class:fail={b.downtime > 0}
+              aria-label={"Журнал " +
+                stamp(b.start) +
+                " · " +
+                percent(b.uptime)}
+              title={stamp(b.start) + " · " + percent(b.uptime)}
+              on:click={() =>
+                openLog({ site: s.id, start: b.start, end: b.end })}
+            ></button>{/each}
+        </div>
+        {#if $preferences.view === "cards"}<details>
+            <summary>
+              Отклик за час
+              {#if s.latency.length}<svg
+                  viewBox="0 0 120 22"
+                  width="120"
+                  height="22"
+                  aria-label="Средний отклик по пятиминутным интервалам"
+                >
+                  {#each s.latency as sample}<circle
+                      cx={Math.max(
+                        2,
+                        118 - (Date.now() / 1000 - sample.time) / 30,
+                      )}
+                      cy={20 -
+                        (18 * sample.ms) /
+                          Math.max(1, ...s.latency.map((x) => x.ms))}
+                      r="2"
+                      fill="#70bbfc"
+                    />{/each}
+                </svg>{/if}
+            </summary>{#each s.latency as sample}<small>
+                {stamp(sample.time * 1000)} · {sample.ms} мс
+              </small>{:else}Нет данных{/each}
+          </details>{/if}
+      </article>
+    {/snippet}
+    {#if !ordered.length}<p>Сайтов нет</p>
+    {:else if $preferences.view === "hosts"}
+      {#each groups as id (id)}{@const members = ordered.filter(
+          (s) => s.hosting === id,
+        )}
+        <details open>
+          <summary>
+            {members[0].host || "Без привязки"} · сайтов {members.length} · проблем
+            {members.filter(problem).length}
+          </summary>{#if id}<a href={"/servers/" + id + "/"}>
+              {inventory.points.find((p) => p.id === id)?.online
+                ? "Online"
+                : "Offline"} · Открыть узел →
+            </a>{/if}
+          <div class="cards">
+            {#each members as s (s.id)}{@render row(s)}{/each}
+          </div>
+        </details>{/each}
+    {:else if $preferences.view === "noc"}<div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Сайт</th><th>Состояние</th><th>Uptime 24 ч / 30 дн.</th><th>
+                Точки и отклик
+              </th>
+            </tr>
+          </thead><tbody>
+            {#each ordered as s (s.id)}<tr>
+                <td>
+                  <a href={detail(s)}>{s.name}</a><small>
+                    {s.address} · {s.host || "Без привязки"}
+                  </small>
+                </td><td>
+                  {labels[s.status]}{s.maintenance ? " · Обслуживание" : ""}
+                </td><td>
+                  {#each ["24h", "30d"] as w}<small>
+                      {percent(s.windows[w].uptime)} · покрытие {percent(
+                        s.windows[w].coverage,
+                      )}
+                    </small>{/each}
+                </td><td>
+                  {#each s.points as p}<small>
+                      {inventory.points.find((x) => x.id === p.probe)?.name} · {labels[
+                        p.status
+                      ]} · {p.ms ?? "—"} мс
+                    </small>{/each}
+                </td>
+              </tr>{/each}
+          </tbody>
+        </table>
+      </div>
+    {:else}<div
+        class:cards={$preferences.view === "cards"}
+        class:rows={$preferences.view !== "cards"}
+      >
+        {#each ordered as s (s.id)}{@render row(s)}{/each}
+      </div>{/if}
+  {:else if !error}<p>Загрузка сайтов…</p>{/if}
+</div>
+
+<style>
+  .scroll {
+    overflow: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+  td,
+  th {
+    padding: 8px;
+    border-bottom: 1px solid #34465d;
+  }
+  :global(.overview-frame.wide) {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: #0d1421;
+    overflow: auto;
+    padding: 20px;
+  }
+  .controls,
+  .points {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .points button {
+    text-align: left;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+    gap: 10px;
+  }
+  .points {
+    margin-bottom: 20px;
+  }
+  .rows article {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .rows .strip {
+    min-width: min(100%, 180px);
+  }
+  article {
+    border: 1px solid #34465d;
+    border-left: 4px solid #708198;
+    background: #152136;
+    padding: 14px;
+    border-radius: 8px;
+    margin: 6px 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .compact article {
+    padding: 6px;
+  }
+  article.bad {
+    border-left-color: #ed7979;
+  }
+  article.good {
+    border-left-color: #4bc69a;
+  }
+  small {
+    display: block;
+    color: #b9c9dc;
+  }
+  summary {
+    cursor: pointer;
+  }
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: #8392a5;
+  }
+  i.working,
+  .strip .ok {
+    background: #31855d;
+  }
+  i.offline,
+  .strip .fail {
+    background: #bb4b58;
+  }
+  i.late,
+  i.waiting {
+    background: #cc9039;
+  }
+  .strip {
+    display: flex;
+    height: 24px;
+    margin: 6px 0;
+  }
+  .strip button {
+    padding: 0;
+    min-width: 0;
+    flex: 1;
+    background: #536177;
+    border-radius: 1px;
+  }
+  .strip .mix {
+    background: #b08b43;
+  }
+  .strip button.ok {
+    background: #31855d;
+  }
+  .strip button.fail {
+    background: #bb4b58;
+  }
+</style>

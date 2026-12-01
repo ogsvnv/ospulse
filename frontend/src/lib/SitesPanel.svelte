@@ -27,23 +27,10 @@
         runner;
     let offset = 0,
         total = 0;
-    const tabs = [
-        'Обзор',
-        'Все сайты',
-        'Матрица доступности',
-        'Точки проверки',
-        'Журнал проверок',
-        'SSL-сертификаты',
-        'Домены',
-        'SLA',
-        'Инструменты',
-        'Инциденты',
-        'Периоды обслуживания',
-        'Status Page',
-        'Настройки',
-    ];
+    import {tabs} from './interface.js';
     const pointName = (p) => inventory?.points.find((x) => x.id === p)?.name || '#' + p;
     const openLog = (f) => {
+        if (!host && !new URLSearchParams(location.search).has('log')) { location.assign('/sites/?'+new URLSearchParams({log:'1',...f})); return; }
         logFilter = f;
         tab = 'Журнал проверок';
         id = null;
@@ -54,7 +41,7 @@
         try {
             const [inv, list, site] = await Promise.all([
                 api('inventory/'),
-                api(
+                !host && tab==='Обзор' ? {items:[],total:0} : api(
                     '?' +
                         new URLSearchParams({
                             offset,
@@ -80,6 +67,8 @@
     }
     onMount(() => {
         const params = new URLSearchParams(location.search);
+        if (!host && params.get('tab')==='Настройки') location.replace('/settings/?sites');
+        if (!host && tabs.includes(params.get('tab'))) tab=params.get('tab');
         if (!host && params.has('log'))
             openLog(
                 Object.fromEntries(
@@ -91,6 +80,7 @@
         return runner.stop;
     });
     function view(t) {
+        if (!host) {location.assign('/sites/?tab='+encodeURIComponent(t));return}
         id = null;
         detail = null;
         adding = false;
@@ -99,6 +89,7 @@
         runner.trigger();
     }
     function openSite(i) {
+        if (!host) {location.assign('/sites/?site='+i);return}
         id = i;
         detail = null;
         form = null;
@@ -197,11 +188,6 @@
 {#if !host}<h1>Сайты</h1>{/if}
 {#if error}<p class="offline" role="alert">{error}</p>{/if}
 {#if inventory}
-    {#if !host}<nav>
-            {#each tabs as t}<button class:active={tab === t && !id} on:click={() => view(t)}>
-                    {t}
-                </button>{/each}
-        </nav>{/if}
     {#if adding || form}
         {#key form?.id}<SiteForm
                 site={form}
@@ -218,7 +204,7 @@
         {#if detail}
             <h2>{detail.name} · {labels[detail.status]}</h2>
             <p>
-                {detail.url} · {#if detail.hosting}<a href={'/servers/' + detail.hosting + '/'}>
+                {new URL(detail.url).host} · {#if detail.hosting}<a href={'/servers/' + detail.hosting + '/'}>
                         {detail.hosting_name}
                     </a>{:else}Без привязки{/if}
             </p>
@@ -235,7 +221,7 @@
                       ? 'Все точки подтвердили ошибку. Возможен общий сбой сайта или его инфраструктуры.'
                       : ''}
             </p>
-            <button on:click={() => (form = detail)}>Редактировать</button>
+            <button on:click={() => act(async()=>{form=await api(detail.id+'/?edit=1')})}>Редактировать</button>
             <button disabled={busy || !detail.enabled} on:click={() => run(detail)}>
                 Проверить все точки
             </button> <button on:click={() => openLog({ site: id })}>Журнал сайта</button>
@@ -415,7 +401,7 @@
                                 <tr>
                                     <td>
                                         <button on:click={() => openSite(s.id)}>{s.name}</button><small>
-                                            {s.url} · {s.hosting_name || 'Без привязки'}
+                                            {new URL(s.url).host} · {s.hosting_name || 'Без привязки'}
                                         </small>
                                     </td>
                                     <td>
@@ -445,7 +431,7 @@
                                         </td>{/each}
                                     <td>
                                         <details>
-                                            <summary>Действия</summary><button on:click={() => (form = s)}>
+                                            <summary>Действия</summary><button on:click={() => act(async()=>{form=await api(s.id+'/?edit=1')})}>
                                                 Редактировать
                                             </button>
                                             <button disabled={busy || !s.enabled} on:click={() => run(s)}>
@@ -455,7 +441,7 @@
                                                 disabled={busy}
                                                 on:click={() =>
                                                     act(() =>
-                                                        api(s.id + '/', 'PUT', { ...s, enabled: !s.enabled }),
+                                                        api(s.id + '/', 'PUT', { ...s, url: undefined, enabled: !s.enabled }),
                                                     )}
                                             >
                                                 {s.enabled ? 'Приостановить' : 'Возобновить'}
@@ -607,7 +593,6 @@
     {/if}{:else if !error}<p>Загрузка…</p>{/if}
 
 <style>
-    nav,
     .tools {
         display: flex;
         align-items: end;

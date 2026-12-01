@@ -1,5 +1,6 @@
 """Bounded HTTP availability probe shared by the server and Linux agent."""
 
+import os
 import errno
 import http.client
 import ipaddress
@@ -83,7 +84,7 @@ def public_ip(value):
     return str(ip)
 
 
-def target(url):
+def parse_target(url):
     if (
         not isinstance(url, str)
         or not url.isascii()
@@ -93,7 +94,7 @@ def target(url):
     ):
         raise Failure("policy_blocked")
     p = urlsplit(url)
-    if p.scheme not in ("http", "https") or not p.hostname or p.port not in (None, 80, 443):
+    if p.scheme not in ("http", "https") or not p.hostname or p.port == 0:
         raise Failure("policy_blocked")
     authority = "[" + p.hostname + "]" if ":" in p.hostname else p.hostname
     if p.port:
@@ -110,6 +111,25 @@ def target(url):
     return p
 
 
+def local_origins():
+    origins = []
+    for value in os.getenv("OSPULSE_WEBSITE_ORIGINS", "").split(",")[:64]:
+        try:
+            p = parse_target(value.strip())
+            if not p.path and p.port and p.port not in (80, 443):
+                origins.append(p.scheme + "://" + p.netloc.lower())
+        except ValueError:
+            continue
+    return origins
+
+
+def target(url):
+    p = parse_target(url)
+    if p.port not in (None, 80, 443) and p.scheme + "://" + p.netloc.lower() not in local_origins():
+        raise Failure("policy_blocked")
+    return p
+
+
 def check_spec(spec):
     if not isinstance(spec, dict) or set(spec) != {
         "url",
@@ -120,7 +140,7 @@ def check_spec(spec):
         "tool",
     }:
         raise Failure("policy_blocked")
-    target(spec["url"])
+    parse_target(spec["url"])
     if (
         type(spec["timeout"]) is not int
         or not 1 <= spec["timeout"] <= 25

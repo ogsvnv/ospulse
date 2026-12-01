@@ -1,4 +1,5 @@
 <script>
+    import SiteOverview from './SiteOverview.svelte';
     import { onMount } from 'svelte';
     import { api, labels, stamp, duration } from './sites.js';
     export let tab, sites, inventory, openLog;
@@ -85,15 +86,8 @@
 {#if error}<p role="alert">{error}</p>{/if}
 {#if data}
     {#if tab === 'Обзор'}
+        <div class="overview-frame"><SiteOverview {inventory} {openLog}/>
         <div class="grid">
-            <section class="card">
-                <h3>Сайты</h3>
-                {#each totals.statuses as r}<p>{labels[r.status]} · {r.count}</p>{:else}Сайтов нет{/each}
-            </section>
-            <section class="card">
-                <h3>Точки проверки</h3>
-                {#each inventory.points as p}<p>{p.name} · {labels[p.capability]}</p>{/each}
-            </section>
             <section class="card">
                 <h3>Активные инциденты</h3>
                 {#each items.filter((i) => i.state === 'active' && !i.parent_id).slice(0, 8) as i}<p>
@@ -109,6 +103,7 @@
                 <h3>Скоро истекает TLS</h3>
                 {#each totals.tls as name}<p>{name}</p>{:else}Нет предупреждений{/each}
             </section>
+        </div>
         </div>
     {:else if tab === 'Инциденты'}
         {#each items as i}<details class="card">
@@ -240,7 +235,7 @@
             <a href="/alerts/">Правила и получатели Telegram</a>
             <p>
                 Интервалы 30, 60, 120 и 300 с. Таймаут до 25 с. До 4 редиректов. HTTP(S) на публичных адресах,
-                порты 80/443.
+                порты 80/443 или явно разрешённый origin.
             </p>
         </div>
     {/if}

@@ -1,7 +1,10 @@
+from .dashboard import dashboard, preferences
 from django.urls import path
 from . import views, admin_views as ops
 
 urlpatterns = [
+    path("dashboard/", dashboard),
+    path("preferences/", preferences),
     path("", views.sites),
     path("inventory/", views.inventory),
     path("log/", views.journal),

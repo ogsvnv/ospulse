@@ -99,3 +99,11 @@ class Notification(models.Model):
 
 # Register the website domain with the existing monitor app and migration chain.
 from .websites.models import Website, WebsiteAudit, WebsiteJob, WebsiteSpan, CheckCycle, WebsiteSettings, MaintenanceWindow, WebsiteDependency
+
+
+class InterfacePreference(models.Model):
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE)
+    view = models.CharField(max_length=12, default="cards")
+    compact = models.BooleanField(default=False)
+    problems_first = models.BooleanField(default=True)
+    collapsed = models.BooleanField(default=False)

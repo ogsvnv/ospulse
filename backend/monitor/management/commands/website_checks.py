@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand
 from django.db import DatabaseError, close_old_connections
 from django.utils import timezone
 from monitor.websites.service import claim, finish, tick
+from monitor.websites.models import WebsiteWorkerHeartbeat
 from website_probe import execute
 
 
@@ -28,10 +29,14 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         with ThreadPoolExecutor(max_workers=4) as pool:
             running = set()
+            next_heartbeat = 0
             while True:
                 try:
                     close_old_connections()
                     tick(timezone.now())
+                    if time.monotonic() >= next_heartbeat:
+                        WebsiteWorkerHeartbeat.objects.update_or_create(pk=1, defaults={"seen":timezone.now()})
+                        next_heartbeat = time.monotonic() + 15
                     for f in tuple(running):
                         if f.done():
                             running.remove(f)
