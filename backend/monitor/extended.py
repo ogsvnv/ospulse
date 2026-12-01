@@ -34,6 +34,10 @@ def extended(data):
         if data['website_probe'] not in ('enabled','disabled'):
             raise ValueError
         updates['website_probe'] = data['website_probe']
+    if 'website_probe_policy' in data:
+        if data['website_probe_policy'] not in ('public','allowlist','disabled','invalid'):
+            raise ValueError
+        updates['website_probe_policy'] = data['website_probe_policy']
     if 'inventory' in data:
         updates['inventory']=clean_object(data['inventory'],inventory_schema)
     if 'disks' in data:
