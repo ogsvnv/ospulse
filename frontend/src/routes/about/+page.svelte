@@ -1,5 +1,6 @@
 <script>
     import {onMount} from 'svelte';
+    import Icon from '$lib/Icon.svelte';
     import pkg from '../../../package.json';
     import {getSession} from '$lib/auth.js';
     import {parseHistory,referenceParts} from '$lib/release-history.js';
@@ -19,7 +20,7 @@
 
 <h1>О проекте</h1>
 <section class="card project">
-    <h2>◉ OSPulse <span class="badge">v{pkg.version}</span></h2>
+    <h2><Icon name="activity" size={28}/> OSPulse <span class="badge">v{pkg.version}</span></h2>
     <p>Система централизованного мониторинга серверов и сайтов.</p>
     <dl>
         <dt>Backend</dt><dd>{backend || 'Нет данных'}</dd>
@@ -54,13 +55,14 @@
     <p class="muted">История релизов отсутствует.</p>
 {/each}
 <style>
+    .project{border-top:3px solid var(--accent)}
     .project,.release{margin:0 0 14px;min-width:0;overflow-wrap:anywhere}
     .project h2{margin-top:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px 16px}
-    dt{color:#9baac0}dd{margin:0;min-width:0}
-    .badge{font-size:12px;border-radius:20px;padding:5px 10px;background:#244367}
+    dt{color:var(--muted)}dd{margin:0;min-width:0}
+    .badge{font-size:12px;border-radius:20px;padding:5px 10px;background:var(--accent-bg)}
     .links{display:flex;gap:14px;flex-wrap:wrap}
-    .links a,.release a{color:#84c7ff;text-decoration:underline}
+    .links a,.release a{color:var(--accent);text-decoration:underline}
     summary{cursor:pointer;min-height:44px;padding:8px 0;line-height:1.6}
     summary span{margin-left:10px}
     .release h3{margin:16px 0 8px;font-size:16px}

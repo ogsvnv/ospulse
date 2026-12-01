@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import "$lib/design.css";
+  import Icon from "$lib/Icon.svelte";
   import {
     preferences,
     loadPreferences,
@@ -17,19 +19,25 @@
     error = $state(""),
     busy = $state(false);
   let mounted = true;
+  let checking = false;
+  let verifiedAt = $state("");
   let drawer = $state(false),
     toggle: HTMLButtonElement,
     panel: HTMLElement;
   let sitesOpen = $state(true);
   const links = [
-    ["/", "Серверы", "▦"],
-    ["/sites/", "Сайты", "◎"],
-    ["/alerts/", "Проблемы и уведомления", "⚑"],
-    ["/api-tokens/", "API Token", "⚿"],
-    ["/settings/", "Настройки", "⚙"],
-    ["/admin/", "Администрирование", "◇"],
-    ["/about/", "О проекте", "ⓘ"],
+    ["/", "Серверы", "servers"],
+    ["/sites/", "Сайты", "sites"],
+    ["/alerts/", "Проблемы и уведомления", "alerts"],
+    ["/api-tokens/", "API Token", "key"],
+    ["/settings/", "Настройки", "settings"],
+    ["/admin/", "Администрирование", "admin"],
+    ["/about/", "О проекте", "info"],
   ];
+  let currentSection = $derived(links.find(([path])=>path === "/" ? page.url.pathname === "/" || page.url.pathname.startsWith("/servers/") : page.url.pathname.startsWith(path))?.[1] || "Рабочая область");
+  $effect(() => {
+    if (typeof document !== "undefined") document.documentElement.dataset.theme = isLogin || isPublic ? "dark" : $preferences.theme || "dark";
+  });
   function closeDrawer() {
     drawer = false;
     toggle?.focus();
@@ -68,7 +76,8 @@
   }
 
   async function verify() {
-    if (isLogin || isPublic) return;
+    if (isLogin || isPublic || checking) return;
+    checking = true;
     try {
       const result = await getSession();
       if (!mounted || isLogin || isPublic) return;
@@ -79,12 +88,13 @@
       }
       if (session?.username !== result.username) await loadPreferences();
       session = result;
+      verifiedAt = new Date().toLocaleTimeString("ru-RU");
       error = "";
     } catch (e) {
       if (mounted)
         error =
           e instanceof Error ? e.message : "Сервис авторизации недоступен.";
-    }
+    } finally { checking = false; }
   }
   onMount(() => {
     verify();
@@ -124,7 +134,7 @@
       onclick={openDrawer}
       aria-expanded={drawer}
     >
-      ☰ Меню
+      <Icon name="menu" size={18}/> <span>☰ Меню</span>
     </button>
     {#if drawer}<button
         class="backdrop"
@@ -133,7 +143,7 @@
       ></button>{/if}
     <aside class:drawer bind:this={panel}>
       <a class="brand" href="/" title="OSPulse">
-        ◉ <span>OSPulse <small>v{pkg.version}</small></span>
+        <span class="brand-mark"><Icon name="activity" size={23}/></span><span class="brand-text">OSPulse <small>v{pkg.version}</small></span>
       </a>
       <button
         class="desktop"
@@ -145,7 +155,7 @@
         {$preferences.collapsed ? "»" : "«"}
       </button>
       <button class="close" onclick={closeDrawer}>Закрыть меню</button>
-      <nav data-sveltekit-reload>
+      <nav aria-label="Главное меню" data-sveltekit-reload>
         {#each links as [path, title, icon]}
           {#if path !== "/api-tokens/" || session.can_manage_tokens}
             <a
@@ -158,7 +168,7 @@
                 ? "page"
                 : undefined}
             >
-              <b aria-hidden="true">{icon}</b><span>{title}</span>
+              <Icon name={icon} size={19}/><span>{title}</span>
             </a>
             {#if path === "/sites/" && page.url.pathname.replace(/\/$/, "") === "/sites"}
               <button
@@ -182,16 +192,17 @@
           {/if}{/each}
       </nav>
       <footer>
-        <span>{session.username}</span><button
+        <div class="account"><Icon name="user" size={18}/><span>{session.username}</span></div><button
           aria-label="Выйти"
           onclick={exit}
           disabled={busy}
         >
-          ↪ <span>Выйти</span>
+          <Icon name="logout" size={18}/> <span>Выйти</span>
         </button>
       </footer>
     </aside>
     <main>
+      <header class="workspace-header"><span>OSPulse <span class="slash">/</span> <strong>{currentSection}</strong></span><small title="Время последней проверки авторизованной сессии">{verifiedAt ? "Сессия · "+verifiedAt : "Проверка сессии"}</small></header>
       {#if error}<p role="alert">
           {error}
         </p>{/if}{#if session.version && session.version !== pkg.version}<p
@@ -203,7 +214,7 @@
   </div>
 {:else}
   <div class="gate">
-    <h2>◉ OSPulse</h2>
+    <h2><Icon name="activity" size={25}/> OSPulse</h2>
     {#if error}<p role="alert">{error}</p>
       <button onclick={verify}>Повторить</button>{:else}<p
         class="muted"
@@ -215,163 +226,27 @@
 {/if}
 
 <style>
-  :global(*) {
-    box-sizing: border-box;
-  }
-  :global(body) {
-    margin: 0;
-    background: #0d1421;
-    color: #e3eaf5;
-    font:
-      15px system-ui,
-      sans-serif;
-  }
-  :global(a) {
-    color: inherit;
-    text-decoration: none;
-  }
-  .shell {
-    display: grid;
-    grid-template-columns: 244px minmax(0, 1fr);
-    min-height: 100dvh;
-  }
-  .shell.collapsed {
-    grid-template-columns: 60px minmax(0, 1fr);
-  }
-  aside {
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    overflow: auto;
-    background: #131e30;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  nav a,
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px;
-    min-height: 40px;
-    border-radius: 6px;
-  }
-  nav a[aria-current] {
-    background: #244367;
-  }
-  .brand {
-    font-size: 20px;
-    font-weight: bold;
-  }
-  .brand small {
-    font-size: 12px;
-  }
-  .sub {
-    padding-left: 18px;
-  }
-  .sub a {
-    font-size: 14px;
-  }
-  .subtoggle {
-    width: 100%;
-  }
-  footer {
-    margin-top: auto;
-    display: grid;
-    gap: 6px;
-  }
-  main {
-    min-width: 0;
-    padding: clamp(12px, 2vw, 32px);
-    overflow-wrap: anywhere;
-  }
-  .menu,
-  .close,
-  .backdrop {
-    display: none;
-  }
-  @media (min-width: 801px) {
-    .collapsed aside span,
-    .collapsed .sub,
-    .collapsed .subtoggle {
-      display: none;
-    }
-  }
-  @media (max-width: 800px) {
-    .shell,
-    .shell.collapsed {
-      display: block;
-    }
-    .menu,
-    .close {
-      display: block;
-      min-height: 44px;
-    }
-    .desktop {
-      display: none;
-    }
-    aside {
-      display: none;
-    }
-    .drawer {
-      display: flex;
-      position: fixed;
-      inset: 0 auto 0 0;
-      width: min(280px, 85vw);
-      z-index: 11;
-    }
-    .backdrop {
-      display: block;
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      z-index: 10;
-      background: #0009;
-    }
-    .menu {
-      margin: 8px;
-    }
-  }
-  :global(.card) {
-    background: #152136;
-    border: 1px solid #293b53;
-    border-radius: 16px;
-    padding: 22px;
-  }
-  :global(.grid) {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-    gap: 18px;
-  }
-  :global(.muted) {
-    color: #9baac0;
-  }
-  :global(.online) {
-    color: #4adea0;
-  }
-  :global(.offline) {
-    color: #f87171;
-  }
-  :global(progress) {
-    width: 100%;
-    height: 9px;
-    accent-color: #58a6ff;
-  }
-  :global(button) {
-    background: #243951;
-    color: white;
-    border: 0;
-    border-radius: 8px;
-    padding: 10px;
-    cursor: pointer;
-  }
-  .gate {
-    min-height: 100dvh;
-    display: grid;
-    place-content: center;
-    text-align: center;
-    padding: 24px;
-  }
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100dvh}
+.shell.collapsed{grid-template-columns:64px minmax(0,1fr)}
+aside{position:sticky;top:0;height:100dvh;overflow:auto;background:var(--sidebar);border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+nav{display:grid;gap:3px}
+nav a,.brand{display:flex;align-items:center;gap:10px;padding:8px 10px;min-height:38px;border-radius:var(--radius-small);color:var(--muted)}
+nav a:hover{background:var(--surface-raised);color:var(--text)}
+nav a[aria-current]{background:var(--accent-bg);color:var(--accent);font-weight:600;box-shadow:inset 2px 0 var(--accent)}
+.brand{font-size:20px;font-weight:700;color:var(--text);padding:6px 3px 14px;letter-spacing:-.04em}
+.brand-mark{width:37px;height:37px;display:grid;place-items:center;flex:none;background:var(--accent-bg);color:var(--accent);border:1px solid var(--line);border-radius:11px}
+.brand small{display:block;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:0}
+.sub{padding-left:12px;margin:2px 0 6px 16px;border-left:1px solid var(--line)}
+.sub a{font-size:12px;min-height:32px;padding:6px 9px}
+.subtoggle{width:100%;text-align:left;color:var(--muted);font-size:12px;background:transparent;border:0}
+footer{margin-top:auto;display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.account,footer button{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+.account{padding:5px;color:var(--muted)}
+main{min-width:0;padding:16px clamp(12px,2vw,28px) 28px;overflow-wrap:anywhere}
+.workspace-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 22px;padding:0 0 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px}
+.workspace-header strong{color:var(--text);font-weight:600}.slash{margin:0 5px;color:var(--subtle)}
+.menu,.close,.backdrop{display:none}
+@media(min-width:801px){.collapsed aside .brand-text,.collapsed aside nav span,.collapsed .sub,.collapsed .subtoggle,.collapsed footer span{display:none}.collapsed nav a{justify-content:center;padding:8px}.collapsed .brand{justify-content:center}}
+@media(max-width:800px){.shell,.shell.collapsed{display:block}.menu,.close{display:flex;align-items:center;gap:8px;min-height:44px}.desktop{display:none}aside{display:none}.drawer{display:flex;position:fixed;inset:0 auto 0 0;width:min(280px,85vw);z-index:31;box-shadow:var(--shadow)}.backdrop{display:block;position:fixed;inset:0;width:100%;z-index:30;background:#0009;border:0;border-radius:0}.menu{margin:8px 12px}.workspace-header{margin-bottom:14px}nav a{min-height:44px}}
+.gate{min-height:100dvh;display:grid;place-content:center;text-align:center;padding:24px}
 </style>

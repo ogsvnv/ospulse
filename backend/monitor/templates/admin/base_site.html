@@ -1,0 +1,28 @@
+{% extends "admin/base.html" %}
+{% load i18n %}
+{% block title %}{{ title }} | OSPulse{% endblock %}
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}">OSPulse · Администрирование</a></div>
+{% endblock %}
+{% block extrastyle %}
+{{ block.super }}
+<style>
+:root,html[data-theme="light"] {
+    --primary:#145d99;--secondary:#17446d;--accent:#d9ecff;--header-color:#fff;
+    --header-branding-color:#fff;--link-fg:#145d99;--link-hover-color:#103d67;
+    --body-bg:#f5f7fb;--hairline-color:#d3dce8;--border-color:#b9c9dc;
+    --selected-bg:#e4edf8;--button-bg:#145d99;--button-hover-bg:#103d67;
+    --default-button-bg:#17446d;--default-button-hover-bg:#103d67;
+}
+html[data-theme="dark"] {
+    --primary:#24577f;--secondary:#15263d;--accent:#9ad5ff;--header-color:#edf3fb;
+    --header-branding-color:#edf3fb;--link-fg:#8dceff;--link-hover-color:#c3e7ff;
+    --body-bg:#0b1120;--body-fg:#edf3fb;--hairline-color:#2c3b50;--border-color:#43546b;
+    --selected-bg:#19263a;--button-bg:#1967ae;--button-hover-bg:#18568c;
+    --default-button-bg:#24577f;--default-button-hover-bg:#18568c;
+}
+#header{border-bottom:1px solid var(--hairline-color)}
+#site-name a{font-weight:650;letter-spacing:-.02em}
+.module{border-radius:8px;overflow:hidden}
+</style>
+{% endblock %}

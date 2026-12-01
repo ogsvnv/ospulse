@@ -151,7 +151,7 @@ def preferences(request):
     from monitor.models import InterfacePreference
     from .views import invalid
 
-    fields = ("view", "compact", "problems_first", "collapsed")
+    fields = ("view", "compact", "problems_first", "collapsed", "theme")
     pref, _ = InterfacePreference.objects.get_or_create(user=request.user)
     if request.method == "PATCH":
         data = request.data
@@ -160,7 +160,9 @@ def preferences(request):
         for key, value in data.items():
             if key == "view" and value not in ("cards", "list", "hosts", "noc"):
                 invalid("Неизвестный вариант отображения")
-            if key != "view" and type(value) is not bool:
+            if key == "theme" and value not in ("dark", "light", "system"):
+                invalid("Неизвестная тема оформления")
+            if key not in ("view", "theme") and type(value) is not bool:
                 invalid("Ожидалось логическое значение")
             setattr(pref, key, value)
         pref.save(update_fields=list(data))

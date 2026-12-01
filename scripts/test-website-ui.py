@@ -20,6 +20,8 @@ from django.core.management import call_command
 from django.contrib.auth import get_user_model
 from django.core.wsgi import get_wsgi_application
 from django.test import Client
+from django.utils import timezone
+from monitor.models import Host, Sample
 from playwright.sync_api import sync_playwright
 
 call_command("migrate", verbosity=0)
@@ -31,6 +33,10 @@ client.force_login(user)
 staff_user, _ = get_user_model().objects.get_or_create(username="staff-settings", defaults={"is_staff":True})
 staff_client = Client()
 staff_client.force_login(staff_user)
+fixture = Host.objects.create(name="Demo node", token_hash="a"*64, last_seen=timezone.now(), agent_version="0.1.2", latest={"cpu":27,"ram":42,"swap":3,"disk":56,"rx":1024,"tx":2048,"uptime":86400,"load":0.5,"os":"Demo Linux"})
+Sample.objects.create(host=fixture,metrics=fixture.latest)
+assert client.get("/admin/", HTTP_HOST="127.0.0.1").status_code == 200
+assert b"OSPulse" in client.get("/admin/", HTTP_HOST="127.0.0.1").content
 app = get_wsgi_application()
 build = root / "frontend/build"
 
@@ -60,7 +66,7 @@ with sync_playwright() as pw:
         or shutil.which("chromium"),
         args=["--no-sandbox", "--disable-dev-shm-usage"],
     )
-    for width in (320, 390, 768, 1024, 1280, 1920):
+    for width in (320, 390, 768, 1024, 1280, 1440, 1920):
         page = browser.new_page(viewport={"width": width, "height": 845})
         page.set_default_timeout(4500)
         page.context.add_cookies(
@@ -78,8 +84,27 @@ with sync_playwright() as pw:
         def navigate(label):
             if width <= 800:
                 page.get_by_role("button", name="☰ Меню").click()
-            page.get_by_role("navigation").get_by_role("link", name=label, exact=True).click()
+            page.get_by_role("navigation",name="Главное меню").get_by_role("link", name=label, exact=True).click()
 
+        page.locator("[data-overview-mode]").wait_for()
+        navigate("Настройки")
+        for theme in ("light","system","dark"):
+            page.get_by_label("Тема оформления").select_option(theme)
+            page.wait_for_function("(theme) => document.documentElement.dataset.theme === theme && !document.querySelector('#appearance select').disabled",arg=theme)
+            page.reload()
+            page.wait_for_function("(theme) => document.documentElement.dataset.theme === theme && document.querySelector('#appearance select')?.value === theme",arg=theme)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (theme,width)
+        navigate("Серверы")
+        page.get_by_role("link",name=re.compile("Demo node")).wait_for()
+        page.get_by_label("Поиск серверов").fill("missing-node")
+        page.get_by_text("Нет серверов по выбранным фильтрам.").wait_for()
+        page.get_by_label("Поиск серверов").fill("")
+        page.get_by_role("link",name=re.compile("Demo node")).click()
+        page.get_by_role("heading",name="Demo node",exact=True).wait_for()
+        for tab in ("Ресурсы","Сеть","Диски","Модули","Доступность","Сайты","Инструменты","Обзор"):
+            page.get_by_role("navigation",name="Разделы сервера").get_by_role("button",name=tab,exact=True).click()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (tab,width)
+        navigate("Сайты")
         page.locator("[data-overview-mode]").wait_for()
         assert page.get_by_label("Вариант отображения информации").count() == 0
         assert page.get_by_label("Компактный режим").count() == 0
@@ -159,6 +184,17 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
         page.set_viewport_size({"width":390 if width > 800 else 1280,"height":700})
         assert page.get_by_label("Компактный режим").is_checked()
+        if width in (390,1440):
+            screenshots = root / "artifacts" / "redesign"
+            screenshots.mkdir(parents=True,exist_ok=True)
+            page.screenshot(path=str(screenshots / f"settings-{width}.png"),full_page=True)
+            page.goto("http://127.0.0.1:45433/")
+            page.get_by_role("link",name=re.compile("Demo node")).wait_for()
+            page.screenshot(path=str(screenshots / f"servers-{width}.png"),full_page=True)
+            page.goto("http://127.0.0.1:45433/sites/")
+            page.locator("[data-overview-mode]").wait_for()
+            page.get_by_text("Точки проверки",exact=True).last.wait_for()
+            page.screenshot(path=str(screenshots / f"sites-{width}.png"),full_page=True)
         page.goto("http://127.0.0.1:45433/about/")
         page.get_by_role("heading", name="О проекте", exact=True).wait_for()
         for release in re.findall(r"^## (\d+\.\d+\.\d+)(?:[ \t]+[^\n]*)?$", (root / "CHANGELOG.md").read_text(), re.M):
@@ -173,6 +209,7 @@ with sync_playwright() as pw:
     staff.get_by_label("Вариант отображения информации").wait_for()
     assert staff.get_by_label("Вариант отображения информации").input_value() == "cards"
     assert not staff.get_by_label("Компактный режим").is_checked()
+    assert staff.get_by_label("Тема оформления").input_value() == "dark"
     assert staff.locator("#alert-rules,#telegram,#site-monitoring,#publication").count() == 0
     staff.close()
     legacy = browser.new_page()

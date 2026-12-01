@@ -196,7 +196,7 @@
     }
     details {
         padding: 12px 0;
-        border-bottom: 1px solid #293b53;
+        border-bottom: 1px solid var(--line);
         overflow-wrap: anywhere;
     }
     summary {

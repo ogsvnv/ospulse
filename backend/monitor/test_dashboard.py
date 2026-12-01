@@ -53,18 +53,24 @@ class DashboardTests(TestCase):
     def test_personal_preferences(self):
         url = "/api/sites/preferences/"
         self.assertEqual(self.client.get(url).json()["view"], "cards")
+        self.assertEqual(self.client.get(url).json()["theme"], "dark")
         self.assertEqual(
             self.client.patch(url, {"view": "noc"}, format="json").status_code, 200
         )
         self.assertEqual(
             self.client.patch(url, {"view": "other"}, format="json").status_code, 400
         )
+        for theme in ("light", "system"):
+            self.assertEqual(self.client.patch(url, {"theme": theme}, format="json").json()["theme"], theme)
+        for invalid_theme in ("blue", True, None, {}):
+            self.assertEqual(self.client.patch(url, {"theme": invalid_theme}, format="json").status_code, 400)
         self.client.force_login(
             get_user_model().objects.create_user("other", is_staff=True)
         )
         self.assertEqual(self.client.get(url).json()["view"], "cards")
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(url).json()["view"], "noc")
+        self.assertEqual(self.client.get(url).json()["theme"], "system")
         self.assertEqual(self.client.get("/api/sites/settings/").status_code, 403)
 
     @patch.dict("os.environ", {"OSPULSE_WEBSITE_ORIGINS": "https://example.com:8443"})

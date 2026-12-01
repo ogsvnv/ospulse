@@ -1,5 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
+  import StatusBadge from "./StatusBadge.svelte";
   import { api, labels, percent, stamp, reasons, duration } from "./sites.js";
   import { poll } from "./monitoring.js";
   import { preferences, takeOverviewFullscreen } from "./interface.js";
@@ -128,17 +129,19 @@
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loaded}
-    <p>
-      Всего {sites.length}
-      {#each [...new Set( ["up", "partial", "down", "unknown", "disabled", ...sites.map((s) => s.status)] )] as status}
-        · {labels[status] || status}
-        {sites.filter((s) => s.status === status).length}{/each}
-    </p>
+    <div class="site-kpis" aria-label="Состояние сайтов">
+      <div><small>Всего сайтов</small><strong>{sites.length}</strong></div>
+      {#each ["up","partial","down","slow","unknown","waiting","disabled","incomplete_up","incomplete_down"] as status}
+        {#if ["up","partial","down"].includes(status)||sites.some(s=>s.status===status)}
+          <div><StatusBadge state={status} label={labels[status]}/><strong>{sites.filter(s=>s.status===status).length}</strong></div>
+        {/if}
+      {/each}
+    </div>
     <h2>Точки проверки</h2>
     <div class="points">
       {#each inventory.points as p (p.id)}{@const a = activity(p, sites)}
         <button on:click={() => openLog({ probe: p.id })}>
-          <strong><i class={a.state}></i>{p.name}</strong><small>
+          <strong>{p.name}</strong><StatusBadge state={a.state} label={states[a.state]}/><small>
             {states[a.state]} · сайтов {a.count}
           </small><small>{stamp(a.latest)}</small>
         </button>{/each}
@@ -176,10 +179,7 @@
     {/if}
     {#snippet row(s)}
       <article class:bad={problem(s)} class:good={s.status === "up"}>
-        <a href={detail(s)}>
-          <strong>{s.name}</strong> · {labels[s.status] ||
-            s.status}{s.maintenance ? " · Обслуживание" : ""}
-        </a>
+        <div class="site-head"><a href={detail(s)}><strong>{s.name}</strong></a><StatusBadge state={s.status} label={labels[s.status]}/>{#if s.maintenance}<StatusBadge state="maintenance"/>{/if}</div>
         <small>{s.address} · {s.host || "Без привязки"}</small>
         <small>
           Точки ↑{count(s, ["up", "slow"])} ↓{count(s, ["down"])} ?{s.points
@@ -243,7 +243,7 @@
                         (18 * sample.ms) /
                           Math.max(1, ...s.latency.map((x) => x.ms))}
                       r="2"
-                      fill="#70bbfc"
+                      fill="var(--chart)"
                     />{/each}
                 </svg>{/if}
             </summary>{#each s.latency as sample}<small>
@@ -313,6 +313,7 @@
 </div>
 
 <style>
+  .site-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px;margin:0 0 16px}.site-kpis>div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;display:grid;gap:7px;align-content:start}.site-kpis strong{font-size:25px;line-height:1.2}.site-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.site-head strong{font-size:15px}.points button{display:grid;gap:4px;justify-items:start;min-width:0;flex:1 1 150px}.rows .site-head{min-width:min(100%,180px)}
   .scroll {
     overflow: auto;
   }
@@ -324,13 +325,13 @@
   td,
   th {
     padding: 8px;
-    border-bottom: 1px solid #34465d;
+    border-bottom: 1px solid var(--line);
   }
   :global(.overview-frame.wide) {
     position: fixed;
     inset: 0;
-    z-index: 20;
-    background: #0d1421;
+    z-index: 40;
+    background: var(--bg);
     overflow: auto;
     padding: 20px;
   }
@@ -362,9 +363,9 @@
     min-width: min(100%, 180px);
   }
   article {
-    border: 1px solid #34465d;
-    border-left: 4px solid #708198;
-    background: #152136;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--subtle);
+    background: var(--surface);
     padding: 14px;
     border-radius: 8px;
     margin: 6px 0;
@@ -375,37 +376,23 @@
     padding: 6px;
   }
   article.bad {
-    border-left-color: #ed7979;
+    border-left-color: var(--danger);
   }
   article.good {
-    border-left-color: #4bc69a;
+    border-left-color: var(--ok);
   }
   small {
     display: block;
-    color: #b9c9dc;
+    color: var(--muted);
   }
   summary {
     cursor: pointer;
   }
-  i {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: #8392a5;
-  }
-  i.working,
   .strip .ok {
-    background: #31855d;
+    background: var(--history-ok);
   }
-  i.offline,
   .strip .fail {
-    background: #bb4b58;
-  }
-  i.late,
-  i.waiting {
-    background: #cc9039;
+    background: var(--history-down);
   }
   .strip {
     display: flex;
@@ -413,19 +400,21 @@
     margin: 6px 0;
   }
   .strip button {
+    min-height:0;
+    border:0;
     padding: 0;
     min-width: 0;
     flex: 1;
-    background: #536177;
+    background: var(--history-unknown);
     border-radius: 1px;
   }
   .strip .mix {
-    background: #b08b43;
+    background: var(--history-warn);
   }
   .strip button.ok {
-    background: #31855d;
+    background: var(--history-ok);
   }
   .strip button.fail {
-    background: #bb4b58;
+    background: var(--history-down);
   }
 </style>

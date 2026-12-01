@@ -113,15 +113,15 @@
 <style>
     h1 {margin-bottom:8px} h2 {margin-top:0;font-size:19px}
     section,form {margin:20px 0}
-    label,small {display:block;color:#9baac0;margin-bottom:8px}
+    label,small {display:block;color:var(--muted);margin-bottom:8px}
     .form-row,.actions {display:flex;gap:10px;flex-wrap:wrap}
-    input {flex:1;min-width:0;background:#0d1421;color:#e3eaf5;border:1px solid #405672;border-radius:8px;padding:12px;font:inherit;width:100%}
+    input {flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--line-strong);border-radius:8px;padding:12px;font:inherit;width:100%}
     button:disabled {opacity:.5;cursor:not-allowed}
-    .secret {border-color:#4adea0}
-    .danger {background:#572d37}
-    .error {color:#fca5a5}
-    pre {white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1421;padding:12px;border-radius:8px}
-    .token-row {display:grid;grid-template-columns:1fr 1fr 1fr auto;align-items:center;gap:16px;padding:16px 0;border-top:1px solid #293b53;overflow-wrap:anywhere}
+    .secret {border-color:var(--ok)}
+    .danger {background:var(--danger-bg);color:var(--danger)}
+    .error {color:var(--danger)}
+    pre {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);padding:12px;border-radius:8px}
+    .token-row {display:grid;grid-template-columns:1fr 1fr 1fr auto;align-items:center;gap:16px;padding:16px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
     .token-row p {margin:6px 0}
     @media(max-width:850px){.token-row{grid-template-columns:1fr 1fr}.actions{grid-column:1/-1}}
     @media(max-width:480px){.token-row{grid-template-columns:1fr}.form-row{flex-direction:column}}
