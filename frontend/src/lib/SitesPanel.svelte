@@ -1,7 +1,7 @@
 <script>
     import { onMount } from 'svelte';
     import { poll, periods } from './monitoring.js';
-    import { api, labels, percent, duration, stamp, reasons } from './sites.js';
+    import { api, labels, percent, duration, stamp, reasons , probePolicies} from './sites.js';
     import SiteOperations from './SiteOperations.svelte';
     import SiteDependencies from './SiteDependencies.svelte';
     import MetricChart from './MetricChart.svelte';
@@ -510,7 +510,7 @@
         {:else if tab === 'Точки проверки'}
             {#each inventory.points as p}<section class="card">
                     <h3>{p.name}</h3>
-                    {labels[p.capability]} · {stamp(p.last_seen)} · {p.version || '—'} · В очереди {p.stats
+                    {labels[p.capability]}{p.policy ? ` · ${probePolicies[p.policy]}` : ''} · {stamp(p.last_seen)} · {p.version || '—'} · В очереди {p.stats
                         .queued} · Проверок за час {p.stats.count} · Ошибок {p.stats.errors} · Получено {stamp(
                         p.stats.last,
                     )} <button on:click={() => openLog({ probe: p.id })}>Журнал точки</button>
