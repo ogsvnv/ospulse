@@ -15,6 +15,12 @@ export const labels = {
     offline: 'Точка недоступна',
     removed: 'Узел удалён',
 };
+export const probePolicies = {
+    public: 'Публичные сайты из Web UI',
+    allowlist: 'Локальный список доменов',
+    disabled: 'Отключено локально',
+    invalid: 'Ошибка локальной политики',
+};
 export const reasons = {
     dns_failed: 'Ошибка DNS',
     connect_timeout: 'Таймаут подключения',
