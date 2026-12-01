@@ -34,3 +34,27 @@ export async function change(key, value) {
   await api("preferences/", "PATCH", { [key]: value });
   preferences.update((current) => ({ ...current, [key]: value }));
 }
+
+ // A transient, same-document navigation intent; never persisted in preferences.
+let overviewFullscreen = null;
+export async function requestOverviewFullscreen() {
+  let native = false;
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+      native = document.fullscreenElement === document.documentElement;
+    }
+  } catch { /* CSS overview is available without the browser API. */ }
+  overviewFullscreen = {native};
+}
+export function takeOverviewFullscreen() {
+  const request = overviewFullscreen;
+  overviewFullscreen = null;
+  return request;
+}
+export async function cancelOverviewFullscreen() {
+  const request = takeOverviewFullscreen();
+  if (request?.native && document.fullscreenElement === document.documentElement) {
+    try { await document.exitFullscreen(); } catch {}
+  }
+}
