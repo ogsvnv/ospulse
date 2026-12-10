@@ -42,18 +42,9 @@ fi
 version_date=${OSPULSE_CALVER_DATE:-$(date +%y.%m.%d)}
 work=$(mktemp -d)
 pids=()
-reserved=false
-keep_reservation=false
-published=false
-reservation_ref=''
 cleanup(){
     local code=$?
     trap - EXIT
-    if $reserved && ! $keep_reservation; then
-        if ! git push origin ":$reservation_ref" >/dev/null 2>&1; then
-            echo "Не удалось удалить временный тег $reservation_ref; удалите его вручную." >&2
-        fi
-    fi
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
     for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
     rm -rf -- "$work"
@@ -73,8 +64,7 @@ reserve_version(){
         version=$(candidate_version)
         candidate_ref="refs/tags/deploy-reservation-$version"
         if git push origin "$sha:$candidate_ref" >/dev/null 2>&1; then
-            reservation_ref=$candidate_ref
-            reserved=true
+            echo "Зарезервирована версия $version"
             return 0
         fi
         remote_ref=$(git ls-remote --refs origin "$candidate_ref" | awk 'NR == 1 {print $2}')
@@ -96,7 +86,7 @@ else
     ssh -o BatchMode=yes "$host" 'cd ~/ospulse && test -f .env && test -f compose.yaml && docker compose version >/dev/null && command -v flock >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null'
     reserve_version
 fi
-[[ "$version" =~ ^[0-9]{2}\\.(0[1-9]|1[0-2])\\.(0[1-9]|[12][0-9]|3[01])\\.[1-9][0-9]*$ ]] || {
+[[ "$version" =~ ^[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$ ]] || {
     echo "Калькулятор вернул недопустимую версию: $version" >&2
     exit 1
 }
@@ -139,29 +129,14 @@ fi
 stage='transfer and deployment'
 payload=$(base64 -w0 "$work/compose.yaml")
 remote_script=$(base64 -w0 "$work/scripts/install-local-release.sh")
-{ printf '%s\\n' "$payload"; docker save "$backend" "$frontend" | gzip -1; } |
-ssh -o BatchMode=yes "$host" "bash -c \\"\\$(printf %s '$remote_script' | base64 -d)\\" -- '$tag' '$version' '$backend_id' '$frontend_id'"
+{ printf '%s\n' "$payload"; docker save "$backend" "$frontend" | gzip -1; } |
+ssh -o BatchMode=yes "$host" "bash -c \"\$(printf %s '$remote_script' | base64 -d)\" -- '$tag' '$version' '$backend_id' '$frontend_id'"
 stage='publish version tag'
-for attempt in 1 2 3; do
-    if git push origin "$sha:refs/tags/v$version" >/dev/null 2>&1; then
-        published=true
-        break
-    fi
+if ! git push origin "$sha:refs/tags/v$version" >/dev/null 2>&1; then
     existing_sha=$(git ls-remote --refs origin "refs/tags/v$version" | awk 'NR == 1 {print $1}')
-    if [[ "$existing_sha" == "$sha" ]]; then
-        published=true
-        break
+    if [[ "$existing_sha" != "$sha" ]]; then
+        echo "Сервер обновлён, но Git-тег v$version не опубликован. Временная reservation-запись сохранена." >&2
+        exit 1
     fi
-    sleep 1
-done
-if ! $published; then
-    keep_reservation=true
-    echo "Сервер обновлён, но Git-тег v$version не опубликован. Временный тег $reservation_ref сохранён для восстановления." >&2
-    exit 1
 fi
-if git push origin ":$reservation_ref" >/dev/null 2>&1; then
-    reserved=false
-else
-    echo "Версия опубликована, но временный тег $reservation_ref не удалён." >&2
-fi
-printf '✅ OSPulse %s (%s, %s) установлен на %s. Время: %d сек.\\n' "$version" "$branch" "$sha" "$host" "$((SECONDS-start))"
+printf '✅ OSPulse %s (%s, %s) установлен на %s. Время: %d сек.\n' "$version" "$branch" "$sha" "$host" "$((SECONDS-start))"
