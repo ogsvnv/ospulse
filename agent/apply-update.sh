@@ -8,8 +8,8 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
 mode=$1
 version=$2
 case "$mode" in install|update|update-all) ;; *) exit 2;; esac
-calver_pattern='^[0-9]{2}\\.(0[1-9]|1[0-2])\\.(0[1-9]|[12][0-9]|3[01])\\.[1-9][0-9]*$'
-semver_pattern='^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$'
+calver_pattern='^[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$'
+semver_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
 [[ "$version" =~ $calver_pattern || "$version" =~ $semver_pattern ]] || {
  echo 'Некорректная версия агента' >&2
  exit 2
@@ -46,7 +46,7 @@ done
 # of the temporary checkout that is removed by install-agent.sh.
 version_tmp=$(mktemp /etc/ospulse/.version.XXXXXX)
 trap 'rm -f -- "$version_tmp"' EXIT
-printf '%s\\n' "$version" > "$version_tmp"
+printf '%s\n' "$version" > "$version_tmp"
 chown root:ospulse "$version_tmp"
 chmod 640 "$version_tmp"
 mv -fT -- "$version_tmp" /etc/ospulse/version

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class UpgradeTests(unittest.TestCase):
     def installer_function(self):
         source = (ROOT / "install-agent.sh").read_text()
-        return source[source.index("install_agent(){"):source.index("\\nenable_all_modules(){")]
+        return source[source.index("install_agent(){"):source.index("\nenable_all_modules(){")]
 
     @staticmethod
     def fake_git():
@@ -26,8 +26,8 @@ git(){
     if [[ "$1" == clone ]]; then
         local dest="${@: -1}"
         mkdir -p "$dest/agent"
-        printf '0.1.2\\n' > "$dest/VERSION"
-        printf '%s\\n' '#!/bin/bash' 'echo "NEW_INSTALLER:$1:$2"' 'exit "${TEST_HELPER_RC:-0}"' > "$dest/agent/apply-update.sh"
+        printf '0.1.2\n' > "$dest/VERSION"
+        printf '%s\n' '#!/bin/bash' 'echo "NEW_INSTALLER:$1:$2"' 'exit "${TEST_HELPER_RC:-0}"' > "$dest/agent/apply-update.sh"
         return 0
     fi
     return 2
@@ -38,8 +38,8 @@ repo=unused
 
     def run_installer(self, tag_output, rc=0):
         script = (
-            "set -euo pipefail\\n" + self.fake_git() + self.installer_function()
-            + "\\ninstall_agent update"
+            "set -euo pipefail\n" + self.fake_git() + self.installer_function()
+            + "\ninstall_agent update"
         )
         env = dict(os.environ, TEST_TAG_OUTPUT=tag_output, TEST_HELPER_RC=str(rc))
         return subprocess.run(
@@ -49,8 +49,8 @@ repo=unused
 
     def test_update_uses_latest_calver_tag(self):
         tags = (
-            "abc123\\trefs/tags/v26.12.09.8\\n"
-            "def456\\trefs/tags/v26.12.10.1\\n"
+            "abc123\trefs/tags/v26.12.09.8\n"
+            "def456\trefs/tags/v26.12.10.1\n"
         )
         result = self.run_installer(tags)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -62,7 +62,7 @@ repo=unused
         self.assertIn("NEW_INSTALLER:update:0.1.2", result.stdout)
 
     def test_updater_error_is_propagated(self):
-        result = self.run_installer("abc123\\trefs/tags/v26.12.10.1\\n", rc=17)
+        result = self.run_installer("abc123\trefs/tags/v26.12.10.1\n", rc=17)
         self.assertEqual(result.returncode, 17, result.stderr)
 
     def test_auto_selection_preserves_existing_and_limits(self):

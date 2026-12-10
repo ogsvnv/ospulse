@@ -42,7 +42,7 @@ class DeploymentTests(unittest.TestCase):
             "#!/usr/bin/env bash\\n"
         )
         for file in ("install-server.sh", "install-agent.sh"):
-            (self.repo / file).write_text("#!/usr/bin/env bash\\n")
+            (self.repo / file).write_text("#!/usr/bin/env bash\n")
         for folder in ("backend", "frontend", "agent"):
             (self.repo / folder).mkdir()
         (self.repo / "backend" / "marker").write_text("stable")
@@ -58,7 +58,7 @@ class DeploymentTests(unittest.TestCase):
         self.git("push", "-q", "origin", "feature/redesign")
         self.fake(
             "ssh",
-            '#!/bin/sh\\necho "SSH MUST NOT RUN" >&2\\nexit 99\\n',
+            '#!/bin/sh\necho "SSH MUST NOT RUN" >&2\nexit 99\n',
         )
         self.fake(
             "docker",
