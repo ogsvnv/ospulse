@@ -19,3 +19,9 @@ test('unreleased headings are excluded and unsafe text is not turned into links'
     assert.deepEqual(parts.filter(p=>p.href).map(p=>p.href),['https://github.com/ogsvnv/ospulse/issues/42','https://github.com/ogsvnv/ospulse/pull/9']);
     assert.ok(parts.some(p=>p.text.includes('<script>')&&!p.href));
 });
+
+test('release history accepts CalVer tags', () => {
+    const releases = parseHistory('## 26.12.10.1\n### Изменения\n- deployed\n');
+    assert.equal(releases.length, 1);
+    assert.equal(releases[0].version, '26.12.10.1');
+});

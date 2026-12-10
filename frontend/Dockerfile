@@ -1,4 +1,6 @@
 FROM node:22-alpine AS build
+ARG OSPULSE_VERSION=0.1.2
+ENV OSPULSE_VERSION=${OSPULSE_VERSION}
 WORKDIR /src/frontend
 COPY frontend/package.json .
 RUN npm install

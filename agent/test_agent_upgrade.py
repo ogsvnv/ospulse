@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -10,26 +11,59 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class UpgradeTests(unittest.TestCase):
-    def test_updater_delegates_to_fetched_revision(self):
-        # Exercise only the installer function, with a fake checkout, without
-        # sudo, apt, network access, or systemd.
+    def installer_function(self):
         source = (ROOT / "install-agent.sh").read_text()
-        function = source[source.index("install_agent(){"):source.index("\nenable_all_modules(){")]
-        fake_git = r'''
+        return source[source.index("install_agent(){"):source.index("\nenable_all_modules(){")]
+
+    @staticmethod
+    def fake_git():
+        return r'''
 git(){
-    local dest="${@: -1}"
-    mkdir -p "$dest/agent"
-    printf '%s\n' '#!/bin/bash' 'echo "NEW_INSTALLER:$1"' 'exit "${TEST_HELPER_RC:-0}"' > "$dest/agent/apply-update.sh"
+    if [[ "$1" == ls-remote ]]; then
+        printf '%s' "$TEST_TAG_OUTPUT"
+        return 0
+    fi
+    if [[ "$1" == clone ]]; then
+        local dest="${@: -1}"
+        mkdir -p "$dest/agent"
+        printf '0.1.2\n' > "$dest/VERSION"
+        printf '%s\n' '#!/bin/bash' 'echo "NEW_INSTALLER:$1:$2"' 'exit "${TEST_HELPER_RC:-0}"' > "$dest/agent/apply-update.sh"
+        return 0
+    fi
+    return 2
 }
 installed(){ return 0; }
 repo=unused
 '''
-        for mode, rc in (("update", 0), ("update-all", 0), ("update", 17)):
-            with self.subTest(mode=mode, rc=rc):
-                script = "set -euo pipefail\n" + fake_git + function + "\nexport TEST_HELPER_RC=" + str(rc) + "\ninstall_agent " + mode
-                run = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
-                self.assertEqual(run.returncode, rc, run.stderr)
-                self.assertIn("NEW_INSTALLER:" + mode, run.stdout)
+
+    def run_installer(self, tag_output, rc=0):
+        script = (
+            "set -euo pipefail\n" + self.fake_git() + self.installer_function()
+            + "\ninstall_agent update"
+        )
+        env = dict(os.environ, TEST_TAG_OUTPUT=tag_output, TEST_HELPER_RC=str(rc))
+        return subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True,
+            env=env, timeout=10
+        )
+
+    def test_update_uses_latest_calver_tag(self):
+        tags = (
+            "abc123\trefs/tags/v26.12.09.8\n"
+            "def456\trefs/tags/v26.12.10.1\n"
+        )
+        result = self.run_installer(tags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("NEW_INSTALLER:update:26.12.10.1", result.stdout)
+
+    def test_first_update_without_calver_tag_uses_legacy_fallback(self):
+        result = self.run_installer("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("NEW_INSTALLER:update:0.1.2", result.stdout)
+
+    def test_updater_error_is_propagated(self):
+        result = self.run_installer("abc123\trefs/tags/v26.12.10.1\n", rc=17)
+        self.assertEqual(result.returncode, 17, result.stderr)
 
     def test_auto_selection_preserves_existing_and_limits(self):
         selected = select_services(["custom.service"], ["ssh.service", "nginx.service", "--bad.service"] + [f"x{i}.service" for i in range(30)])

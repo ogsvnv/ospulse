@@ -1,4 +1,6 @@
 FROM python:3.12-slim
+ARG OSPULSE_VERSION=0.1.2
+ENV OSPULSE_VERSION=${OSPULSE_VERSION}
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

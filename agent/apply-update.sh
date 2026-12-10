@@ -4,10 +4,18 @@
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
 [[ $EUID -eq 0 ]] || exit 1
-[[ $# -eq 1 ]] || exit 2
+[[ $# -ge 1 && $# -le 2 ]] || exit 2
 mode=$1
 case "$mode" in install|update|update-all) ;; *) exit 2;; esac
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+# Older installed wrappers pass only the mode; bootstrap them with VERSION.
+if [[ $# -eq 2 ]]; then version=$2; else version=$(cat "$src/VERSION"); fi
+calver_pattern='^[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$'
+semver_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+[[ "$version" =~ $calver_pattern || "$version" =~ $semver_pattern ]] || {
+ echo 'Некорректная версия агента' >&2
+ exit 2
+}
 app=/opt/ospulse-agent
 config=/etc/ospulse/agent.json
 unit=ospulse-agent.service
@@ -30,11 +38,20 @@ install -d -o root -g root -m 755 "$app"
 install -d -o root -g ospulse -m 750 /etc/ospulse
 python3 -m venv "$app/venv"
 "$app/venv/bin/pip" install -r "$src/agent/requirements.txt"
-# Import from the new checkout, not previously installed modules.
 (cd "$src/agent"; "$app/venv/bin/python" -B -c 'import ospulse_agent, monitor_modules, docker_snapshot, module_admin')
 for file in "${files[@]}"; do
  install -o root -g root -m 644 "$src/agent/$file" "$app/$file"
 done
+
+# Keep the source revision's version beside the installed agent, independent
+# of the temporary checkout that is removed by install-agent.sh.
+version_tmp=$(mktemp /etc/ospulse/.version.XXXXXX)
+trap 'rm -f -- "$version_tmp"' EXIT
+printf '%s\n' "$version" > "$version_tmp"
+chown root:ospulse "$version_tmp"
+chmod 640 "$version_tmp"
+mv -fT -- "$version_tmp" /etc/ospulse/version
+
 for file in "${units[@]}"; do
  install -o root -g root -m 644 "$src/agent/$file" "/etc/systemd/system/$file"
 done

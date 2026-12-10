@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import platform
+import re
 import time
 import urllib.request
 import urllib.error
@@ -14,6 +15,28 @@ import website_client
 from monitor_modules import ModuleMonitor
 
 VERSION = "0.1.2"
+_DEFAULT_VERSION = VERSION
+_CALVER_VERSION = re.compile(
+    r"\d{2}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*"
+)
+_SEMVER_VERSION = re.compile(
+    r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+)
+
+
+def load_version(path=Path("/etc/ospulse/version")):
+    """Read the deployed version without making the agent depend on Django."""
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return _DEFAULT_VERSION
+    if _CALVER_VERSION.fullmatch(value) or _SEMVER_VERSION.fullmatch(value):
+        return value
+    return _DEFAULT_VERSION
+
+
+VERSION = load_version()
 
 
 def validate_config(config):
