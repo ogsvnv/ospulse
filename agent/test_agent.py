@@ -6,10 +6,18 @@ from pathlib import Path
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch, MagicMock
-from ospulse_agent import validate_config, upload, NoRedirect, run, VERSION, interface_metrics
+from ospulse_agent import validate_config, upload, NoRedirect, run, VERSION, interface_metrics, load_version
 
 
 class AgentTests(unittest.TestCase):
+    def test_installed_version_is_read_from_protected_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "version"
+            path.write_text("26.12.10.1")
+            self.assertEqual(load_version(path), "26.12.10.1")
+            path.write_text("not-a-version")
+            self.assertEqual(load_version(path), "0.1.2")
+
     def test_legacy_config(self):
         self.assertEqual(validate_config(dict(url="https://example.com/", token="abc")),
                          dict(url="https://example.com", token="abc", interval=5))

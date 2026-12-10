@@ -148,7 +148,7 @@ PYMODULE
 }
 installed(){ [[ -f "$config" && -x "$app/venv/bin/python" ]]; }
 install_agent(){
- local mode=$1 tmp
+ local mode=$1 tmp version_tag version
  if [[ "$mode" != install ]]; then installed || { echo 'Агент не установлен'; return 1; }
  else [[ ! -e "$config" ]] || { echo 'Агент уже настроен; используйте обновление'; return 1; }; fi
  if ! command -v git >/dev/null; then
@@ -158,9 +158,18 @@ install_agent(){
  tmp=$(mktemp -d)
  (
  trap 'rm -rf -- "$tmp"' EXIT
- git clone --depth 1 --branch main "$repo" "$tmp/src"
- # The fetched revision owns the installation procedure and payload manifest.
- /bin/bash "$tmp/src/agent/apply-update.sh" "$mode"
+ version_tag=$(git ls-remote --refs --tags "$repo" |
+  awk '$2 ~ /^refs\/tags\/v[0-9][0-9]\.[0-9][0-9]\.[0-9][0-9]\.[1-9][0-9]*$/ {sub(/^refs\/tags\//,"",$2); print $2}' |
+  sort -V | tail -n 1)
+ if [[ -n "$version_tag" ]]; then
+  version=${version_tag#v}
+  git clone --depth 1 --branch "$version_tag" "$repo" "$tmp/src"
+ else
+  git clone --depth 1 --branch main "$repo" "$tmp/src"
+  version=$(tr -d '\r\n' < "$tmp/src/VERSION")
+ fi
+ # The selected version tag pins both the agent source and its reported version.
+ /bin/bash "$tmp/src/agent/apply-update.sh" "$mode" "$version"
  if [[ "$mode" == install ]]; then
   configure || exit 1
   systemctl daemon-reload
@@ -187,7 +196,7 @@ uninstall(){
   rm -f "/etc/systemd/system/$unit"
   systemctl daemon-reload
  fi
- rm -f "$config" /etc/ospulse/modules.json /etc/ospulse/website-probe.json /usr/local/bin/ospulse-agent
+ rm -f "$config" /etc/ospulse/version /etc/ospulse/modules.json /etc/ospulse/website-probe.json /usr/local/bin/ospulse-agent
  rm -rf -- "$app"
  rmdir /etc/ospulse 2>/dev/null || true
  echo 'Агент удалён; история на сервере и системный пользователь сохранены.'
