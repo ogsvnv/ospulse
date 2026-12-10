@@ -4,17 +4,18 @@
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
 [[ $EUID -eq 0 ]] || exit 1
-[[ $# -eq 2 ]] || exit 2
+[[ $# -ge 1 && $# -le 2 ]] || exit 2
 mode=$1
-version=$2
 case "$mode" in install|update|update-all) ;; *) exit 2;; esac
+src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+# Older installed wrappers pass only the mode; bootstrap them with VERSION.
+if [[ $# -eq 2 ]]; then version=$2; else version=$(cat "$src/VERSION"); fi
 calver_pattern='^[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$'
 semver_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
 [[ "$version" =~ $calver_pattern || "$version" =~ $semver_pattern ]] || {
  echo 'Некорректная версия агента' >&2
  exit 2
 }
-src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 app=/opt/ospulse-agent
 config=/etc/ospulse/agent.json
 unit=ospulse-agent.service
