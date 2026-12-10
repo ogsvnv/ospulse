@@ -66,6 +66,15 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(rows[0]['tx'],10)
         self.assertIsNone(rows[1]['rx'])
 
+
+    def test_command_execution_is_allowlisted(self):
+        from ospulse_agent import execute_command
+        with patch('ospulse_agent.inventory.cache_clear') as clear:
+            result = execute_command({'type': 'REFRESH_INVENTORY'})
+        clear.assert_called_once()
+        self.assertEqual(result['status'], 'succeeded')
+        self.assertEqual(execute_command({'type': 'RUN_SHELL'})['status'], 'failed')
+
     def test_no_redirect(self):
         self.assertIsNone(NoRedirect().redirect_request(None,None,302,"",{}, "https://other.example"))
 
@@ -79,7 +88,7 @@ class AgentTests(unittest.TestCase):
         request = builder.return_value.open.call_args.args[0]
         self.assertEqual(request.full_url,"https://example.com/api/ingest/")
         self.assertEqual(request.get_header("Authorization"),"Bearer abc")
-        self.assertEqual(json.loads(request.data), {"cpu": 1, "agent_version": VERSION})
+        self.assertEqual(json.loads(request.data), {"cpu": 1, "agent_version": VERSION, "command_protocol": 1})
         self.assertEqual(metrics["agent_version"], "26.12.11.1")
 
 

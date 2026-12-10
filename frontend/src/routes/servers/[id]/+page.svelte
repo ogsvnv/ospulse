@@ -13,6 +13,7 @@
     let runner:{trigger:()=>void,stop:()=>void}|undefined;
     let loadedPeriod=$state('');
     let csrf=$state(''), canDelete=$state(false), deleting=$state(false), deleteError=$state('');
+    let commands=$state<any[]>([]), commandType=$state('REFRESH_INVENTORY'), commandBusy=$state(false), commandError=$state('');
     const tabs=['Обзор','Ресурсы','Сеть','Диски','Модули','Доступность','Сайты','Инструменты'];
     const charts=[['cpu','CPU','%'],['ram','RAM','%'],['swap','Swap','%'],['disk','Диск /','%'],['load','Load Average',''],['rx','Входящий трафик','Мбит/с'],['tx','Исходящий трафик','Мбит/с']];
     async function get(url:string){
@@ -28,6 +29,7 @@
             const [next,history,availability]=await Promise.all([get(root),get(root+'history/?period='+requested),get(root+'availability/')]);
             if(id!==page.params.id)return;
             host=next;events=availability;
+            if(tab==='Инструменты'&&canDelete)loadCommands();
             if(requested===period){graph=history;loadedPeriod=requested}
             error='';
         }catch{error='Не удалось обновить данные сервера'}
@@ -35,9 +37,30 @@
     onMount(()=>{
         if(page.url.searchParams.has('object'))tab='Модули';
         runner=poll(refresh);
-        tokenAccess().then(value=>{csrf=value||'';canDelete=!!value}).catch(()=>{});
+        tokenAccess().then(value=>{csrf=value||'';canDelete=!!value;if(value)loadCommands()}).catch(()=>{});
         return()=>runner?.stop();
     });
+    async function loadCommands(){
+        if(!host||!canDelete)return;
+        try{
+            const response=await get('/api/hosts/'+host.id+'/commands/');
+            commands=response.commands||[];
+        }catch{commandError='Не удалось загрузить историю команд'}
+    }
+    async function sendCommand(){
+        if(!host||!csrf||commandBusy)return;
+        commandBusy=true;commandError='';
+        try{
+            const response=await fetch('/api/hosts/'+host.id+'/commands/',{
+                method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},
+                body:JSON.stringify({type:commandType}),
+            });
+            const data=await response.json();
+            if(!response.ok)throw Error(data.error||'Не удалось отправить команду');
+            await loadCommands();
+        }catch(e){commandError=e instanceof Error?e.message:'Ошибка отправки команды'}
+        finally{commandBusy=false}
+    }
     async function deleteHost(){
         if(!host||!canDelete||deleting)return;
         if(!confirm(`Удалить узел «${host.name}»? Все метрики, история доступности и связанные проблемы будут удалены без возможности восстановления. Связанные сайты сохранятся.`))return;
@@ -65,11 +88,41 @@
     {#if deleteError}<p class="offline" role="alert">{deleteError}</p>{/if}
     <p class="muted">{statusLabel(host)} · {host.inventory?.distribution||host.metrics.os||'—'} · Uptime: {uptime(host.metrics.uptime)}</p>
     <p class="muted">{agentVersionLabel(host.agent_version,host.online)} · Последняя связь: {host.last_seen?new Date(host.last_seen).toLocaleString('ru-RU'):'—'}</p>
-    <nav aria-label="Разделы сервера">{#each tabs as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>
+    <nav aria-label="Разделы сервера">{#each tabs as t}<button onclick={()=>{tab=t;if(t==='Инструменты'&&canDelete)loadCommands()}} class:active={tab===t}>{t}</button>{/each}</nav>
     {#if tab==='Сайты'}
         {#key host.id}<SitesPanel host={host.id}/>{/key}
     {:else if tab==='Инструменты'}
-        <div class="card"><h2>Инструменты управления</h2><p>Удалённое управление пока не реализовано.</p></div>
+        <section class="card command-panel">
+            <h2>Команды узлу</h2>
+            {#if canDelete&&host.command_protocol>=1}
+                <div class="command-form">
+                    <select aria-label="Команда узлу" bind:value={commandType}>
+                        <option value="REFRESH_INVENTORY">Обновить инвентаризацию</option>
+                        <option value="COLLECT_DIAGNOSTICS">Собрать диагностику</option>
+                        <option value="RESTART_AGENT">Перезапустить агента</option>
+                    </select>
+                    <button onclick={sendCommand} disabled={commandBusy}>{commandBusy?'Отправка…':'Отправить команду'}</button>
+                </div>
+                <p class="muted">Команда будет получена при следующем heartbeat, даже если узел сейчас offline. Произвольные shell-команды не поддерживаются.</p>
+            {:else if canDelete}
+                <p class="muted">Этот агент ещё не поддерживает команды. Сначала обновите его.</p>
+            {:else}
+                <p class="muted">Отправлять команды могут только администраторы.</p>
+            {/if}
+            {#if commandError}<p class="offline" role="alert">{commandError}</p>{/if}
+            <div class="command-history">
+                <div class="item"><strong>Команда</strong><strong>Статус</strong><span>Создана</span></div>
+                {#each commands as command (command.id)}
+                    <div class="item"><strong>{command.label}</strong><span>{({queued:'В очереди',delivered:'Доставлена',succeeded:'Выполнена',failed:'Ошибка'} as any)[command.status]||command.status}</span><small>{new Date(command.created_at).toLocaleString('ru-RU')}</small>
+                        {#if command.error}<small class="offline">{command.error}</small>{/if}
+                        {#if Object.keys(command.result||{}).length}<details><summary>Результат</summary><pre>{JSON.stringify(command.result,null,2)}</pre></details>{/if}
+                    </div>
+                {:else}
+                    <p class="muted">Команд пока нет.</p>
+                {/each}
+            </div>
+            <button class="secondary" onclick={loadCommands}>Обновить историю</button>
+        </section>
     {:else if tab==='Модули'}
         <ModulesPanel focusKey={page.url.searchParams.get('object')||''} modules={host.metrics.modules} online={host.online} websiteProbe={host.metrics.website_probe??null} websitePolicy={host.metrics.website_probe_policy??null}/>
     {:else if tab==='Доступность'}
@@ -107,6 +160,7 @@
     {/if}
 {/if}
 <style>
+ .command-panel{margin-top:14px}.command-form{display:flex;gap:8px;flex-wrap:wrap}.command-form select{min-width:220px}.command-history{margin:16px 0}.secondary{background:var(--surface-raised);border:1px solid var(--line)}
  .danger{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger)}.delete-host{margin:8px 0 12px}.delete-host:disabled{opacity:.55;cursor:not-allowed}
  .node-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.node-title h1{margin:0}nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center}.active{background:var(--primary);color:var(--on-primary)}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:var(--muted)}.card{overflow-wrap:anywhere}
 </style>
