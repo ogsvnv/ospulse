@@ -45,6 +45,7 @@ class DeploymentTests(unittest.TestCase):
             (self.repo / file).write_text("#!/usr/bin/env bash\n")
         for folder in ("backend", "frontend", "agent"):
             (self.repo / folder).mkdir()
+        (self.repo / "agent" / "apply-update.sh").write_text("#!/usr/bin/env bash\n")
         (self.repo / "backend" / "marker").write_text("stable")
         self.git("add", ".")
         self.git("commit", "-qm", "stable")
