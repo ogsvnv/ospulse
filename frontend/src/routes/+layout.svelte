@@ -9,7 +9,8 @@
     tabs,
   } from "$lib/interface.js";
   import { tick } from "svelte";
-  import pkg from "../../package.json";
+  import { versionsMismatch } from "$lib/version.js";
+  const version = __OSPULSE_VERSION__;
   import { page } from "$app/state";
   import { getSession, signOut, redirectToLogin } from "$lib/auth.js";
   let { children } = $props();
@@ -143,7 +144,7 @@
       ></button>{/if}
     <aside class:drawer bind:this={panel}>
       <a class="brand" href="/" title="OSPulse">
-        <span class="brand-mark"><Icon name="activity" size={23}/></span><span class="brand-text">OSPulse <small>v{pkg.version}</small></span>
+        <span class="brand-mark"><Icon name="activity" size={23}/></span><span class="brand-text">OSPulse <small>v{version}</small></span>
       </a>
       <button
         class="desktop"
@@ -205,7 +206,7 @@
       <header class="workspace-header"><span>OSPulse <span class="slash">/</span> <strong>{currentSection}</strong></span><small title="Время последней проверки авторизованной сессии">{verifiedAt || "—"}</small></header>
       {#if error}<p role="alert">
           {error}
-        </p>{/if}{#if session.version && session.version !== pkg.version}<p
+        </p>{/if}{#if versionsMismatch(version, session.version)}<p
           role="alert"
         >
           Версии frontend и backend различаются. Обновите оба компонента.
