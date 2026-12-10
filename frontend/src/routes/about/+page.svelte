@@ -1,9 +1,9 @@
 <script>
     import {onMount} from 'svelte';
     import Icon from '$lib/Icon.svelte';
-    const version = __OSPULSE_VERSION__;
     import {getSession} from '$lib/auth.js';
     import {parseHistory,referenceParts} from '$lib/release-history.js';
+    const version = __OSPULSE_VERSION__;
     const releases = parseHistory(__OSPULSE_CHANGELOG__);
     const revision = __OSPULSE_BUILD_REVISION__;
     let backend = null, error = '';
@@ -25,7 +25,7 @@
     <dl>
         <dt>Backend</dt><dd>{backend || 'Нет данных'}</dd>
         <dt>Frontend</dt><dd>{version}</dd>
-        <dt>Поставляемая версия агента</dt><dd>{pkg.version}</dd>
+        <dt>Поставляемая версия агента</dt><dd>{version}</dd>
         {#if revision}<dt>Commit сборки frontend</dt><dd><code>{revision}</code></dd>{/if}
     </dl>
     <p class="muted">Установленные версии отдельных агентов отображаются в разделе «Серверы».</p>
@@ -40,7 +40,7 @@
 <h2>История версий</h2>
 {#each releases as release (release.version)}
     <details class="card release" open={release.version === version}>
-        <summary><strong>{release.version}</strong>{#if release.heading}<span class="muted">{release.heading}</span>{/if}{#if release.version === pkg.version}<span class="badge">Текущая версия frontend</span>{/if}</summary>
+        <summary><strong>{release.version}</strong>{#if release.heading}<span class="muted">{release.heading}</span>{/if}{#if release.version === version}<span class="badge">Текущая версия frontend</span>{/if}</summary>
         {#each release.groups as group}
             <h3>{group.title}</h3>
             {#each group.lines as line}

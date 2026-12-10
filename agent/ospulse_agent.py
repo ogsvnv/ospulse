@@ -37,6 +37,7 @@ def load_version(path=Path("/etc/ospulse/version")):
 
 VERSION = load_version()
 
+
 def validate_config(config):
     if not isinstance(config, dict):
         raise ValueError("Invalid configuration")
