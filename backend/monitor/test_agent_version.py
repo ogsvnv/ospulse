@@ -31,6 +31,7 @@ class AgentVersionTests(TestCase):
         self.assertEqual(self.ingest(token='park', agent_version='0.2.0-rc.1+build.2').status_code, 200)
         versions = {row['name']:row['agent_version'] for row in self.client.get('/api/hosts/').json()}
         self.assertEqual(versions, {'wob':'0.1.1','park':'0.2.0-rc.1+build.2'})
+        self.assertEqual(self.ingest(agent_version='26.12.10.1').status_code, 200)
         self.assertEqual(self.ingest(agent_version='0.2.0').status_code, 200)
         self.assertEqual(self.ingest().status_code, 200)
         Host.objects.filter(pk=self.host.pk).update(last_seen=timezone.now()-timedelta(seconds=31))
@@ -44,7 +45,8 @@ class AgentVersionTests(TestCase):
         self.host.refresh_from_db()
         previous = self.host.last_seen
         for value in (None, '', 1, [], {}, 'v1.2.3', '01.2.3', '1.2', '1.2.3-01',
-                      '1.2.3+', '1.2.3 ', '1.2.3\n', '1.2.3+'+'x'*65):
+                      '1.2.3+', '1.2.3 ', '1.2.3\n', '1.2.3+'+'x'*65,
+                      '26.13.10.1', '26.02.30.1', '26.12.10.0', '26.12.10.01'):
             with self.subTest(value=value):
                 response = self.ingest(agent_version=value)
                 self.assertEqual(response.status_code, 400)

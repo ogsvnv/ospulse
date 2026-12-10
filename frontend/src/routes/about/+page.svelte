@@ -1,7 +1,7 @@
 <script>
     import {onMount} from 'svelte';
     import Icon from '$lib/Icon.svelte';
-    import pkg from '../../../package.json';
+    const version = __OSPULSE_VERSION__;
     import {getSession} from '$lib/auth.js';
     import {parseHistory,referenceParts} from '$lib/release-history.js';
     const releases = parseHistory(__OSPULSE_CHANGELOG__);
@@ -20,17 +20,17 @@
 
 <h1>О проекте</h1>
 <section class="card project">
-    <h2><Icon name="activity" size={28}/> OSPulse <span class="badge">v{pkg.version}</span></h2>
+    <h2><Icon name="activity" size={28}/> OSPulse <span class="badge">v{version}</span></h2>
     <p>Система централизованного мониторинга серверов и сайтов.</p>
     <dl>
         <dt>Backend</dt><dd>{backend || 'Нет данных'}</dd>
-        <dt>Frontend</dt><dd>{pkg.version}</dd>
+        <dt>Frontend</dt><dd>{version}</dd>
         <dt>Поставляемая версия агента</dt><dd>{pkg.version}</dd>
         {#if revision}<dt>Commit сборки frontend</dt><dd><code>{revision}</code></dd>{/if}
     </dl>
     <p class="muted">Установленные версии отдельных агентов отображаются в разделе «Серверы».</p>
     {#if error}<p role="alert">{error}</p>{/if}
-    {#if backend && backend !== pkg.version}<p role="alert" class="offline">Версии компонентов не совпадают.</p>{/if}
+    {#if backend && backend !== version}<p role="alert" class="offline">Версии компонентов не совпадают.</p>{/if}
     <div class="links">
         <a href="https://github.com/ogsvnv/ospulse">GitHub</a>
         <a href="https://github.com/ogsvnv/ospulse/blob/main/README.md">Документация</a>
@@ -39,7 +39,7 @@
 </section>
 <h2>История версий</h2>
 {#each releases as release (release.version)}
-    <details class="card release" open={release.version === pkg.version}>
+    <details class="card release" open={release.version === version}>
         <summary><strong>{release.version}</strong>{#if release.heading}<span class="muted">{release.heading}</span>{/if}{#if release.version === pkg.version}<span class="badge">Текущая версия frontend</span>{/if}</summary>
         {#each release.groups as group}
             <h3>{group.title}</h3>
