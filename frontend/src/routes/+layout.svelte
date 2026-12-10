@@ -202,7 +202,7 @@
       </footer>
     </aside>
     <main>
-      <header class="workspace-header"><span>OSPulse <span class="slash">/</span> <strong>{currentSection}</strong></span><small title="Время последней проверки авторизованной сессии">{verifiedAt ? "Сессия · "+verifiedAt : "Проверка сессии"}</small></header>
+      <header class="workspace-header"><span>OSPulse <span class="slash">/</span> <strong>{currentSection}</strong></span><small title="Время последней проверки авторизованной сессии">{verifiedAt || "—"}</small></header>
       {#if error}<p role="alert">
           {error}
         </p>{/if}{#if session.version && session.version !== pkg.version}<p
@@ -244,7 +244,7 @@ footer{margin-top:auto;display:grid;gap:8px;padding-top:12px;border-top:1px soli
 .account{padding:5px;color:var(--muted)}
 main{min-width:0;padding:16px clamp(12px,2vw,28px) 28px;overflow-wrap:anywhere}
 .workspace-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 22px;padding:0 0 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px}
-.workspace-header strong{color:var(--text);font-weight:600}.slash{margin:0 5px;color:var(--subtle)}
+.workspace-header strong{color:var(--text);font-weight:600}.workspace-header small{color:var(--text);font-size:20px;font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:-.03em}.slash{margin:0 5px;color:var(--subtle)}
 .menu,.close,.backdrop{display:none}
 @media(min-width:801px){.collapsed aside .brand-text,.collapsed aside nav span,.collapsed .sub,.collapsed .subtoggle,.collapsed footer span{display:none}.collapsed nav a{justify-content:center;padding:8px}.collapsed .brand{justify-content:center}}
 @media(max-width:800px){.shell,.shell.collapsed{display:block}.menu,.close{display:flex;align-items:center;gap:8px;min-height:44px}.desktop{display:none}aside{display:none}.drawer{display:flex;position:fixed;inset:0 auto 0 0;width:min(280px,85vw);z-index:31;box-shadow:var(--shadow)}.backdrop{display:block;position:fixed;inset:0;width:100%;z-index:30;background:#0009;border:0;border-radius:0}.menu{margin:8px 12px}.workspace-header{margin-bottom:14px}nav a{min-height:44px}}

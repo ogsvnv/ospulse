@@ -36,6 +36,7 @@
 {#each visible as h (h.id)}
     <a class="card host" href={'/servers/'+h.id}>
         <div class="top"><h2><Icon name="servers" size={19}/> {h.name}</h2><StatusBadge state={hostState(h)} label={statusLabel(h)}/></div>
+        <div class="meta">{h.ip_address||'IP не определён'}</div>
         <div class="meta">{h.inventory?.distribution||h.metrics.os||'ОС не определена'}</div>
         <div class="meta">{agentVersionLabel(h.agent_version,h.online)}</div>
         <div class="meta">Uptime: {uptime(h.metrics.uptime)}</div>

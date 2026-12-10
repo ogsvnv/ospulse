@@ -6,11 +6,10 @@ stage='preflight'
 trap 'echo "Ошибка на этапе: $stage. Автоматический откат БД не выполняется." >&2' ERR
 usage(){
     cat <<EOF
-Использование: $0 [--branch BRANCH] [--build-only] [--host HOST]
-  --branch BRANCH  собрать актуальный коммит origin/BRANCH (по умолчанию main)
+Использование: $0 [--build-only] [--host HOST]
   --build-only     сборка и проверки без SSH, тегов и изменения сервера
   --host HOST      сервер развёртывания (по умолчанию park)
-Локальная рабочая копия должна быть чистой. Переключение веток не требуется.
+Деплой разрешён только из чистой локальной ветки main; перед сборкой она обновляется fast-forward из origin/main.
 Версия деплоя рассчитывается по CalVer YY.MM.DD.N и Git-тегам origin.
 EOF
 }
@@ -20,7 +19,7 @@ build_only=false
 while (($#)); do
     case "$1" in
       --build-only) build_only=true; shift ;;
-      --branch) [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { usage >&2; exit 2; }; branch=$2; shift 2 ;;
+      --branch) [[ $# -ge 2 && "$2" == main ]] || { echo 'Деплой разрешён только из ветки main' >&2; exit 2; }; shift 2 ;;
       --host) [[ $# -ge 2 && "$2" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || exit 2; host=$2; shift 2 ;;
       -h|--help) usage; exit 0 ;;
       *) usage >&2; exit 2 ;;
@@ -30,15 +29,26 @@ for cmd in git docker flock mktemp tar gzip ssh base64 python3 awk; do command -
 exec 9>"$(git rev-parse --absolute-git-dir)/local-deploy.lock"
 flock -n 9 || { echo 'Локальная сборка уже выполняется' >&2; exit 1; }
 git check-ref-format "refs/heads/$branch" >/dev/null || { echo 'Недопустимое имя ветки' >&2; exit 2; }
-[[ -z "$(git status --porcelain)" ]] || { echo 'Рабочая копия должна быть чистой; сохраните изменения перед сборкой' >&2; exit 1; }
-git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
-sha=$(git rev-parse --verify "refs/remotes/origin/$branch^{commit}")
-[[ "$sha" =~ ^[a-f0-9]{40}$ ]]
-echo "Источник: origin/$branch ($sha)"
-if [[ "$branch" != main ]] && ! $build_only; then
-    echo "ВНИМАНИЕ: тестовая ветка $branch будет развёрнута на $host вместо работающей версии."
-    echo 'Убедитесь, что резервная копия БД создана. Автоматического отката миграций нет.'
+current_branch=$(git branch --show-current)
+[[ "$current_branch" == main ]] || { echo "Деплой разрешён только из ветки main (текущая: ${current_branch:-detached HEAD})" >&2; exit 1; }
+[[ -z "$(git status --porcelain)" ]] || { echo 'Рабочая копия должна быть чистой; сохраните изменения перед обновлением main' >&2; exit 1; }
+git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+read -r ahead behind < <(git rev-list --left-right --count HEAD...origin/main)
+if (( ahead > 0 )); then
+    echo "Локальная main опережает origin/main на $ahead коммит(а/ов); deploy остановлен." >&2
+    exit 1
 fi
+if (( behind > 0 )); then
+    echo "Локальная main отстаёт от origin/main на $behind коммит(а/ов); выполняется fast-forward pull."
+    git pull --ff-only origin main
+fi
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || {
+    echo 'Локальная main не синхронизирована с origin/main; deploy остановлен.' >&2
+    exit 1
+}
+sha=$(git rev-parse --verify 'HEAD^{commit}')
+[[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+echo "Источник: main ($sha)"
 version_date=${OSPULSE_CALVER_DATE:-$(date +%y.%m.%d)}
 work=$(mktemp -d)
 pids=()

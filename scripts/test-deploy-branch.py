@@ -52,11 +52,14 @@ class DeploymentTests(unittest.TestCase):
         self.stable = self.git("rev-parse", "HEAD").strip()
         self.git("clone", "-q", "--bare", ".", str(self.remote))
         self.git("remote", "add", "origin", str(self.remote))
+        self.git("push", "-q", "origin", "main")
+        self.git("branch", "--set-upstream-to=origin/main", "main")
         self.git("switch", "-qc", "feature/redesign")
         (self.repo / "backend" / "marker").write_text("redesign")
         self.git("commit", "-qam", "redesign")
         self.feature = self.git("rev-parse", "HEAD").strip()
         self.git("push", "-q", "origin", "feature/redesign")
+        self.git("switch", "-q", "main")
         self.fake(
             "ssh",
             '#!/bin/sh\necho "SSH MUST NOT RUN" >&2\nexit 99\n',
@@ -114,11 +117,7 @@ esac
 
     def deploy(self, *args):
         result_env = dict(self.env)
-        selected = "main"
-        for index, arg in enumerate(args[:-1]):
-            if arg == "--branch":
-                selected = args[index + 1]
-        result_env["DEPLOY_TEST_SHA"] = self.stable if selected == "main" else self.feature
+        result_env["DEPLOY_TEST_SHA"] = self.git("rev-parse", "origin/main").strip()
         result_env["DEPLOY_TEST_VERSION"] = self.expected_version()
         return subprocess.run(
             ["bash", "deploy.sh", "--build-only", *args],
@@ -130,31 +129,24 @@ esac
             timeout=30,
         )
 
-    def test_default_main_from_feature_checkout(self):
+    def test_non_main_checkout_is_rejected(self):
+        self.git("switch", "-q", "feature/redesign")
         result = self.deploy()
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn(self.stable, result.stdout)
-        self.assertIn("26.12.10.1", result.stdout)
-        log = self.log.read_text()
-        self.assertIn("OSPULSE_VERSION=26.12.10.1", log)
-        self.assertIn("stable", log)
-        self.assertEqual(self.git("branch", "--show-current").strip(), "feature/redesign")
-        self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.feature)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("только из ветки main", result.stdout)
+        self.assertFalse(self.log.exists())
 
-    def test_explicit_feature_from_main(self):
-        self.git("switch", "-q", "main")
+    def test_explicit_feature_branch_is_rejected(self):
         result = self.deploy("--branch", "feature/redesign")
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn(self.feature, result.stdout)
-        self.assertIn("redesign", self.log.read_text())
-        self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.stable)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(self.log.exists())
 
     def test_build_only_does_not_create_remote_tags(self):
         before = self.remote_tags()
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(self.remote_tags(), before)
-        self.assertIn("режим build-only", result.stdout)
+        self.assertIn("Режим build-only", result.stdout)
 
     def test_sequence_includes_existing_and_reserved_tags(self):
         self.git(
@@ -172,8 +164,40 @@ esac
 
     def test_dirty_checkout_rejected(self):
         (self.repo / "backend" / "marker").write_text("uncommitted")
-        result = self.deploy("--branch", "feature/redesign")
+        result = self.deploy()
         self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Рабочая копия должна быть чистой", result.stdout)
+        self.assertFalse(self.log.exists())
+
+    def test_fast_forward_pull_updates_main_before_build(self):
+        (self.repo / "backend" / "marker").write_text("upstream")
+        self.git("commit", "-qam", "upstream change")
+        self.git("push", "-q", "origin", "main")
+        self.git("reset", "--hard", self.stable)
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("fast-forward pull", result.stdout)
+        self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.git("rev-parse", "origin/main").strip())
+        self.assertIn("upstream", self.log.read_text())
+
+    def test_ahead_main_is_rejected(self):
+        (self.repo / "backend" / "marker").write_text("local")
+        self.git("commit", "-qam", "local-only")
+        result = self.deploy()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("опережает origin/main", result.stdout)
+        self.assertFalse(self.log.exists())
+
+    def test_diverged_main_is_rejected(self):
+        (self.repo / "backend" / "marker").write_text("remote")
+        self.git("commit", "-qam", "remote-only")
+        self.git("push", "-q", "origin", "main")
+        self.git("reset", "--hard", self.stable)
+        (self.repo / "backend" / "marker").write_text("local")
+        self.git("commit", "-qam", "local-only")
+        result = self.deploy()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("опережает origin/main", result.stdout)
         self.assertFalse(self.log.exists())
 
     def test_invalid_missing_and_nonbranch_refs_rejected(self):
