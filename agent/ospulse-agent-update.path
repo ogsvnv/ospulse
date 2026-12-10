@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch for OSPulse Agent update requests
+
+[Path]
+PathExists=/run/ospulse-agent-update/target-version
+PathChanged=/run/ospulse-agent-update/target-version
+Unit=ospulse-agent-update.service
+
+[Install]
+WantedBy=multi-user.target

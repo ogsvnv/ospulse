@@ -112,18 +112,37 @@ class InterfacePreference(models.Model):
     theme = models.CharField(max_length=6, default="dark")
 
 
+class AgentUpdateBatch(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    target_version = models.CharField(max_length=64)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=['active'], condition=models.Q(active=True),
+            name='monitor_one_active_agent_update',
+        )]
+
+
 class AgentCommand(models.Model):
     TYPES = [
         ('REFRESH_INVENTORY', 'Обновить инвентаризацию'),
         ('COLLECT_DIAGNOSTICS', 'Собрать диагностику'),
         ('RESTART_AGENT', 'Перезапустить агента'),
+        ('UPDATE_AGENT', 'Обновить агент'),
     ]
     STATUSES = [
         ('queued', 'В очереди'), ('delivered', 'Доставлена'),
-        ('succeeded', 'Выполнена'), ('failed', 'Ошибка'),
+        ('updating', 'Обновляется'), ('succeeded', 'Выполнена'),
+        ('failed', 'Ошибка'), ('unavailable', 'Недоступен'),
+        ('unsupported', 'Не поддерживается'), ('current', 'Актуален'),
+        ('busy', 'Занят другой командой'),
     ]
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     host = models.ForeignKey(Host, on_delete=models.CASCADE, related_name='commands')
+    batch = models.ForeignKey(AgentUpdateBatch, on_delete=models.CASCADE, null=True, blank=True, related_name='commands')
     command_type = models.CharField(max_length=32, choices=TYPES)
     params = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=12, choices=STATUSES, default='queued', db_index=True)

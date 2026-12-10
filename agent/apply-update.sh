@@ -25,13 +25,15 @@ if [[ "$mode" != install ]]; then
 fi
 
 # Check the complete bundle before touching installed Python files.
-files=(website_probe.py website_client.py ospulse_agent.py monitor_modules.py docker_snapshot.py module_admin.py)
-units=(ospulse-agent.service ospulse-docker-snapshot.service ospulse-docker-snapshot.timer)
+files=(website_probe.py website_client.py ospulse_agent.py monitor_modules.py docker_snapshot.py module_admin.py ospulse-agent-update.sh)
+units=(ospulse-agent.service ospulse-docker-snapshot.service ospulse-docker-snapshot.timer ospulse-agent-update.service ospulse-agent-update.path)
 for file in "${files[@]}" "${units[@]}" requirements.txt; do
  test -r "$src/agent/$file"
 done
 test -r "$src/install-agent.sh"
+test -r "$src/agent/ospulse-agent-update.conf"
 bash -n "$src/install-agent.sh"
+bash -n "$src/agent/ospulse-agent-update.sh"
 apt-get update
 apt-get install -y python3 python3-venv git ca-certificates whiptail curl
 id ospulse >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin ospulse
@@ -43,6 +45,9 @@ python3 -m venv "$app/venv"
 for file in "${files[@]}"; do
  install -o root -g root -m 644 "$src/agent/$file" "$app/$file"
 done
+install -o root -g root -m 755 "$src/agent/ospulse-agent-update.sh" /usr/local/sbin/ospulse-agent-update
+install -o root -g root -m 644 "$src/agent/ospulse-agent-update.conf" /usr/lib/tmpfiles.d/ospulse-agent-update.conf
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/ospulse-agent-update.conf
 
 # Keep the source revision's version beside the installed agent, independent
 # of the temporary checkout that is removed by install-agent.sh.
@@ -61,8 +66,9 @@ wrapper=$(mktemp /usr/local/bin/.ospulse-agent.XXXXXX)
 trap 'rm -f -- "$wrapper"' EXIT
 install -o root -g root -m 755 "$src/install-agent.sh" "$wrapper"
 mv -fT -- "$wrapper" /usr/local/bin/ospulse-agent
+systemctl daemon-reload
+systemctl enable --now ospulse-agent-update.path
 if [[ "$mode" != install ]]; then
- systemctl daemon-reload
  systemctl enable "$unit"
  systemctl restart "$unit"
  systemctl is-active --quiet "$unit"

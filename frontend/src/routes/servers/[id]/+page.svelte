@@ -100,6 +100,7 @@
                         <option value="REFRESH_INVENTORY">Обновить инвентаризацию</option>
                         <option value="COLLECT_DIAGNOSTICS">Собрать диагностику</option>
                         <option value="RESTART_AGENT">Перезапустить агента</option>
+                        {#if host.command_protocol>=2}<option value="UPDATE_AGENT">Обновить агент</option>{/if}
                     </select>
                     <button onclick={sendCommand} disabled={commandBusy}>{commandBusy?'Отправка…':'Отправить команду'}</button>
                 </div>
@@ -113,7 +114,7 @@
             <div class="command-history">
                 <div class="item"><strong>Команда</strong><strong>Статус</strong><span>Создана</span></div>
                 {#each commands as command (command.id)}
-                    <div class="item"><strong>{command.label}</strong><span>{({queued:'В очереди',delivered:'Доставлена',succeeded:'Выполнена',failed:'Ошибка'} as any)[command.status]||command.status}</span><small>{new Date(command.created_at).toLocaleString('ru-RU')}</small>
+                    <div class="item"><strong>{command.label}</strong><span>{({queued:'В очереди',delivered:'Доставлена',updating:'Обновляется',succeeded:'Выполнена',failed:'Ошибка',unavailable:'Недоступен',unsupported:'Не поддерживается',current:'Уже актуален',busy:'Занят другой командой'} as any)[command.status]||command.status}</span><small>{new Date(command.created_at).toLocaleString('ru-RU')}</small>
                         {#if command.error}<small class="offline">{command.error}</small>{/if}
                         {#if Object.keys(command.result||{}).length}<details><summary>Результат</summary><pre>{JSON.stringify(command.result,null,2)}</pre></details>{/if}
                     </div>

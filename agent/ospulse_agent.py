@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import re
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -17,7 +18,7 @@ import psutil
 import website_client
 from monitor_modules import ModuleMonitor
 
-VERSION = "26.12.11.2"
+VERSION = "26.12.11.3"
 _DEFAULT_VERSION = VERSION
 _CALVER_VERSION = re.compile(
     r"\d{2}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*"
@@ -70,7 +71,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def upload(config, metrics):
-    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps({**metrics, 'agent_version': VERSION, 'command_protocol': 1},ensure_ascii=False).encode(),
+    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps({**metrics, 'agent_version': VERSION, 'command_protocol': 2},ensure_ascii=False).encode(),
                                  {"Authorization": "Bearer " + config["token"], "Content-Type": "application/json"})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
         payload = json.load(response)
@@ -105,6 +106,20 @@ def execute_command(command):
             'load': list(os.getloadavg()) if hasattr(os, 'getloadavg') else [],
             'disk_root_percent': psutil.disk_usage('/').percent,
         }}
+    if command_type == 'UPDATE_AGENT':
+        target_version = command.get('params', {}).get('target_version', '')
+        if not isinstance(target_version, str) or not _CALVER_VERSION.fullmatch(target_version):
+            return {'status': 'failed', 'result': {}, 'error': 'invalid_target_version'}
+        try:
+            directory = Path('/run/ospulse-agent-update')
+            fd, temporary = tempfile.mkstemp(prefix='.target-', dir=directory)
+            with os.fdopen(fd, 'w', encoding='ascii') as stream:
+                stream.write(target_version + '\n')
+            os.chmod(temporary, 0o660)
+            os.replace(temporary, directory / 'target-version')
+        except OSError:
+            return {'status': 'failed', 'result': {}, 'error': 'update_helper_unavailable'}
+        return {'status': 'updating', 'result': {'target_version': target_version}}
     if command_type == 'RESTART_AGENT':
         return {'status': 'succeeded', 'result': {'restart': 'requested'}}
     return {'status': 'failed', 'result': {}, 'error': 'unsupported_command'}

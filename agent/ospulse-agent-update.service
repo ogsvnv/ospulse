@@ -1,0 +1,12 @@
+[Unit]
+Description=OSPulse Agent Updater
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ospulse-agent-update
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target
