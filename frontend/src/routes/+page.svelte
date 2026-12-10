@@ -9,7 +9,17 @@
     let hosts=$state<any[]>([]), error=$state(''), loaded=$state(false);
     let query=$state(''), filter=$state('all'), updated=$state('');
     const hostState=(h:any)=>h.online?'online':h.last_seen?'offline':'waiting';
-    let visible=$derived(hosts.filter(h=>(filter==='all'||hostState(h)===filter)&&h.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
+    let normalizedQuery=$derived(query.trim().toLocaleLowerCase());
+    let summary=$derived(hosts.reduce((counts,h)=>{
+        if(h.online)counts.online++;
+        else if(h.last_seen)counts.offline++;
+        else counts.waiting++;
+        return counts;
+    },{online:0,offline:0,waiting:0}));
+    let visible=$derived(hosts.filter(h=>
+        (filter==='all'||hostState(h)===filter)
+        && h.name.toLocaleLowerCase().includes(normalizedQuery)
+    ));
     const labels={cpu:'CPU',ram:'RAM',swap:'Swap',disk:'Диск /'};
     async function refresh(){
         try{
@@ -25,9 +35,9 @@
 <PageHeader title="Серверы" subtitle="Состояние и ресурсы подключённых узлов" eyebrow="ИНФРАСТРУКТУРА"><a class="add-host" href="/api-tokens/">＋ Добавить узел</a><span class="muted freshness">{updated?"Обновлено в "+updated:"Ожидание данных"}</span></PageHeader>
 <div class="totals">
     <div><small>Всего узлов</small><strong>{hosts.length}</strong></div>
-    <div><small>Online</small><strong class="online">{hosts.filter(h=>h.online).length}</strong></div>
-    <div><small>Offline</small><strong class="offline">{hosts.filter(h=>h.last_seen&&!h.online).length}</strong></div>
-    <div><small>Ожидают</small><strong>{hosts.filter(h=>!h.last_seen).length}</strong></div>
+    <div><small>Online</small><strong class="online">{summary.online}</strong></div>
+    <div><small>Offline</small><strong class="offline">{summary.offline}</strong></div>
+    <div><small>Ожидают</small><strong>{summary.waiting}</strong></div>
 </div>
 {#if error}<p role="alert" class="offline">{error}</p>{/if}
 {#if !loaded&&!error}<p role="status" class="muted">Загрузка серверов…</p>{/if}

@@ -13,20 +13,37 @@ export function setIntervalPreference(value){
 }
 export function poll(task){
     let stopped=false, running=false, pending=false, timer;
+    function schedule(){
+        if(!stopped&&!document.hidden)timer=setTimeout(trigger,readInterval()*1000);
+    }
     function trigger(){
         clearTimeout(timer);
-        if(stopped)return;
+        if(stopped||document.hidden)return;
         if(running){pending=true;return}
         running=true;
         Promise.resolve().then(task).catch(()=>{}).finally(()=>{
             running=false;
-            if(stopped)return;
+            if(stopped||document.hidden)return;
             if(pending){pending=false;trigger()}
-            else timer=setTimeout(trigger,readInterval()*1000);
+            else schedule();
         });
     }
-    function stop(){stopped=true;clearTimeout(timer);window.removeEventListener('ospulse-refresh-change',trigger)}
+    function visibilityChanged(){
+        if(document.hidden){
+            clearTimeout(timer);
+            pending=false;
+        }else{
+            trigger();
+        }
+    }
+    function stop(){
+        stopped=true;
+        clearTimeout(timer);
+        window.removeEventListener('ospulse-refresh-change',trigger);
+        document.removeEventListener('visibilitychange',visibilityChanged);
+    }
     window.addEventListener('ospulse-refresh-change',trigger);
+    document.addEventListener('visibilitychange',visibilityChanged);
     trigger();
     return {trigger,stop};
 }

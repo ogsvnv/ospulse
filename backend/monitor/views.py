@@ -47,7 +47,10 @@ def ingest(request):
     d=request.data
     if not isinstance(d,dict): return Response(status=400)
     if 'agent_version' in d and not valid_agent_version(d['agent_version']):
-        return Response({'error':'agent_version','detail':'Expected CalVer YY.MM.DD.N or legacy SemVer (max 64 characters).'},status=400)
+        return Response(
+            {'error': 'agent_version', 'detail': 'Expected CalVer YY.MM.DD.N (max 64 characters).'},
+            status=400,
+        )
     metrics={}
     for k in ('cpu','ram','swap','disk','rx','tx','uptime','load'):
         v=d.get(k)

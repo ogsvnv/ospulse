@@ -77,7 +77,7 @@
   }
 
   async function verify() {
-    if (isLogin || isPublic || checking) return;
+    if (isLogin || isPublic || checking || document.hidden) return;
     checking = true;
     try {
       const result = await getSession();
@@ -99,12 +99,17 @@
   }
   onMount(() => {
     verify();
-    const timer = setInterval(verify, 10000);
+    const timer = setInterval(verify, 30000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) verify();
+    };
     window.addEventListener("focus", verify);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       mounted = false;
       clearInterval(timer);
       window.removeEventListener("focus", verify);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   });
   async function exit() {
