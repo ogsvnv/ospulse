@@ -60,7 +60,7 @@
 </div>
 <div class="grid">
 {#each visible as h (h.id)}
-    <a class="card host-card" data-server-card href={'/servers/'+h.id} aria-label={'Сервер '+h.name}>
+    <a class="card host-card" data-server-card class:online={hostState(h)==='online'} class:offline={hostState(h)==='offline'} class:waiting={hostState(h)==='waiting'} href={'/servers/'+h.id} aria-label={'Сервер '+h.name}>
         <div class="host-heading">
             <div class="identity">
                 <span class="server-icon"><Icon name="servers" size={20}/></span>
@@ -124,9 +124,9 @@
 .result-count{margin-left:auto}
 .host-card{position:relative;padding:17px;min-width:0;display:block;overflow:hidden;transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
 .host-card::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--neutral)}
-.host-card:has(.status-badge.ok)::before{background:var(--ok)}
-.host-card:has(.status-badge.danger)::before{background:var(--danger)}
-.host-card:has(.status-badge.warning)::before{background:var(--warning)}
+.host-card.online::before{background:var(--ok)}
+.host-card.offline::before{background:var(--danger)}
+.host-card.waiting::before{background:var(--neutral)}
 .host-card:hover{border-color:var(--accent);color:var(--text);box-shadow:var(--shadow);transform:translateY(-1px)}
 .host-heading,.identity,.host-system,.host-footer,.network,.host-runtime{display:flex;align-items:center;justify-content:space-between;gap:9px}
 .host-heading{align-items:flex-start}
