@@ -39,7 +39,7 @@ class DeploymentTests(unittest.TestCase):
         (self.repo / "scripts").mkdir()
         shutil.copyfile(CALCVER, self.repo / "scripts" / "calcver.py")
         (self.repo / "scripts" / "install-local-release.sh").write_text(
-            "#!/usr/bin/env bash\\n"
+            "#!/usr/bin/env bash\n"
         )
         for file in ("install-server.sh", "install-agent.sh"):
             (self.repo / file).write_text("#!/usr/bin/env bash\n")

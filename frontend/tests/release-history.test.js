@@ -21,7 +21,7 @@ test('unreleased headings are excluded and unsafe text is not turned into links'
 });
 
 test('release history accepts CalVer tags', () => {
-    const releases = parseHistory('## 26.12.10.1\\n### Изменения\\n- deployed\\n');
+    const releases = parseHistory('## 26.12.10.1\n### Изменения\n- deployed\n');
     assert.equal(releases.length, 1);
     assert.equal(releases[0].version, '26.12.10.1');
 });

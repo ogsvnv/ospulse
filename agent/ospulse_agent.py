@@ -14,22 +14,6 @@ import psutil
 import website_client
 from monitor_modules import ModuleMonitor
 
-import argparse
-import http.client
-import json
-import os
-import platform
-import re
-import time
-import urllib.request
-import urllib.error
-from urllib.parse import urlsplit
-from pathlib import Path
-from functools import lru_cache
-import psutil
-import website_client
-from monitor_modules import ModuleMonitor
-
 VERSION = "0.1.2"
 _CALVER_VERSION = re.compile(
     r"\d{2}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*"
