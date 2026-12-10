@@ -38,7 +38,8 @@ class AgentVersionTests(TestCase):
         detail = self.detail()
         self.assertFalse(detail['online'])
         self.assertEqual(detail['agent_version'], '0.2.0')
-        self.assertEqual(len(detail['history']), 4)
+        # Every successful ingest creates a metrics sample, even without a version.
+        self.assertEqual(len(detail['history']), 5)
 
     def test_invalid_versions_are_rejected_without_writing(self):
         self.assertEqual(self.ingest(agent_version='0.1.1').status_code, 200)
