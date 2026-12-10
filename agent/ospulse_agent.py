@@ -70,11 +70,44 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def upload(config, metrics):
-    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps({**metrics, 'agent_version': VERSION},ensure_ascii=False).encode(),
+    req = urllib.request.Request(config["url"] + "/api/ingest/", json.dumps({**metrics, 'agent_version': VERSION, 'command_protocol': 1},ensure_ascii=False).encode(),
                                  {"Authorization": "Bearer " + config["token"], "Content-Type": "application/json"})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
-        if response.status != 200 or json.load(response).get("ok") is not True:
+        payload = json.load(response)
+        if response.status != 200 or payload.get("ok") is not True:
             raise ValueError("Unexpected server response")
+        return payload
+
+
+def report_command(config, command_id, status, result=None, error=''):
+    payload = json.dumps({
+        'status': status, 'result': result or {}, 'error': error[:256],
+    }).encode()
+    request = urllib.request.Request(
+        f"{config['url']}/api/agent/commands/{command_id}/result/", payload,
+        {'Authorization': 'Bearer ' + config['token'], 'Content-Type': 'application/json'},
+    )
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
+        if response.status != 200 or json.load(response).get('ok') is not True:
+            raise ValueError('Unexpected command response')
+
+
+def execute_command(command):
+    command_type = command.get('type')
+    if command_type == 'REFRESH_INVENTORY':
+        inventory.cache_clear()
+        return {'status': 'succeeded', 'result': {'scheduled': 'inventory_refresh'}}
+    if command_type == 'COLLECT_DIAGNOSTICS':
+        return {'status': 'succeeded', 'result': {
+            'hostname': platform.node()[:128], 'os': platform.platform()[:256],
+            'python': platform.python_version(), 'agent_version': VERSION,
+            'uptime': max(0, time.time() - psutil.boot_time()),
+            'load': list(os.getloadavg()) if hasattr(os, 'getloadavg') else [],
+            'disk_root_percent': psutil.disk_usage('/').percent,
+        }}
+    if command_type == 'RESTART_AGENT':
+        return {'status': 'succeeded', 'result': {'restart': 'requested'}}
+    return {'status': 'failed', 'result': {}, 'error': 'unsupported_command'}
 
 
 @lru_cache(maxsize=1)
@@ -176,10 +209,25 @@ def run(check=False):
             metrics, old, started = collect(old, started)
             try:
                 mode, hosts = website_client.read_policy()
-                upload(config, {**metrics, 'modules': monitor.snapshot(),
-                                'website_probe':'enabled' if website_client.enabled(mode) else 'disabled',
-                                'website_probe_origins':website_client.advertised_origins(mode, hosts),
-                                'website_probe_policy':mode})
+                response = upload(config, {**metrics, 'modules': monitor.snapshot(),
+                                           'website_probe':'enabled' if website_client.enabled(mode) else 'disabled',
+                                           'website_probe_origins':website_client.advertised_origins(mode, hosts),
+                                           'website_probe_policy':mode})
+                response = response or {}
+                restart_requested = False
+                for command in response.get('commands', []):
+                    command_id = command.get('id')
+                    if not isinstance(command_id, str):
+                        continue
+                    try:
+                        outcome = execute_command(command)
+                        report_command(config, command_id, outcome['status'],
+                                       outcome.get('result'), outcome.get('error', ''))
+                        restart_requested |= command.get('type') == 'RESTART_AGENT' and outcome['status'] == 'succeeded'
+                    except (OSError, ValueError, http.client.HTTPException):
+                        print('Command execution/report failed', flush=True)
+                if restart_requested:
+                    return 0
                 if failed:
                     print("Upload recovered", flush=True)
                     failed = False

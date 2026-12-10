@@ -1,3 +1,4 @@
+import uuid
 from django.db import models
 class Host(models.Model):
     name=models.CharField(max_length=128,unique=True)
@@ -5,6 +6,7 @@ class Host(models.Model):
     token_active=models.BooleanField(default=True)
     token_created_at=models.DateTimeField(null=True,blank=True)
     agent_version=models.CharField(max_length=64,null=True,blank=True)
+    command_protocol=models.PositiveSmallIntegerField(default=0)
     last_seen=models.DateTimeField(null=True,blank=True)
     inventory=models.JSONField(default=dict,blank=True)
     latest=models.JSONField(default=dict,blank=True)
@@ -108,3 +110,29 @@ class InterfacePreference(models.Model):
     problems_first = models.BooleanField(default=True)
     collapsed = models.BooleanField(default=False)
     theme = models.CharField(max_length=6, default="dark")
+
+
+class AgentCommand(models.Model):
+    TYPES = [
+        ('REFRESH_INVENTORY', 'Обновить инвентаризацию'),
+        ('COLLECT_DIAGNOSTICS', 'Собрать диагностику'),
+        ('RESTART_AGENT', 'Перезапустить агента'),
+    ]
+    STATUSES = [
+        ('queued', 'В очереди'), ('delivered', 'Доставлена'),
+        ('succeeded', 'Выполнена'), ('failed', 'Ошибка'),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    host = models.ForeignKey(Host, on_delete=models.CASCADE, related_name='commands')
+    command_type = models.CharField(max_length=32, choices=TYPES)
+    params = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=12, choices=STATUSES, default='queued', db_index=True)
+    result = models.JSONField(default=dict, blank=True)
+    error = models.CharField(max_length=256, blank=True, default='')
+    attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['host', 'status', '-created_at'], name='monitor_cmd_host_status_idx')]

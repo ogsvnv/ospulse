@@ -8,13 +8,13 @@ from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view,permission_classes,authentication_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from .models import Host,Sample,AvailabilityEvent
+from .models import AgentCommand, Host,Sample,AvailabilityEvent
 from .history import history, PERIODS
 from .availability import observe_ingest
 from .extended import extended
 from .versions import valid_agent_version
 def summary(h):
-    return {'id':h.pk,'name':h.name,'ip_address':h.latest.get('ip_address'),'agent_version':h.agent_version,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest,'inventory':h.inventory}
+    return {'id':h.pk,'name':h.name,'ip_address':h.latest.get('ip_address'),'agent_version':h.agent_version,'command_protocol':h.command_protocol,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest,'inventory':h.inventory}
 @api_view(['GET'])
 def hosts(request): return Response([summary(h) for h in Host.objects.order_by('name')])
 @api_view(['GET'])
@@ -46,6 +46,8 @@ def ingest(request):
     if not h: return Response(status=401)
     d=request.data
     if not isinstance(d,dict): return Response(status=400)
+    if 'command_protocol' in d and (type(d['command_protocol']) is not int or d['command_protocol'] not in (0, 1)):
+        return Response({'error': 'command_protocol'}, status=400)
     if 'agent_version' in d and not valid_agent_version(d['agent_version']):
         return Response(
             {'error': 'agent_version', 'detail': 'Expected CalVer YY.MM.DD.N (max 64 characters).'},
@@ -74,6 +76,8 @@ def ingest(request):
         updates['inventory']=extra['inventory']
     if 'agent_version' in d:
         updates['agent_version']=d['agent_version']
+    if 'command_protocol' in d:
+        updates['command_protocol']=d['command_protocol']
     with transaction.atomic():
         locked=Host.objects.select_for_update().filter(pk=h.pk,token_hash=h.token_hash,token_active=True).first()
         if locked is None:
@@ -82,4 +86,23 @@ def ingest(request):
         observe_ingest(locked,updates['last_seen'])
         Host.objects.filter(pk=h.pk).update(**updates)
         Sample.objects.create(host=h,metrics=metrics)
-    return Response({'ok':True})
+        now = timezone.now()
+        AgentCommand.objects.filter(
+            host=locked, status='delivered', delivered_at__lt=now - timedelta(minutes=2),
+            attempts__lt=3,
+        ).update(status='queued', delivered_at=None)
+        AgentCommand.objects.filter(
+            host=locked, status='delivered', delivered_at__lt=now - timedelta(minutes=2),
+            attempts__gte=3,
+        ).update(status='failed', error='delivery_timeout', finished_at=now)
+        commands = list(AgentCommand.objects.select_for_update().filter(
+            host=locked, status='queued', attempts__lt=3,
+        ).order_by('created_at')[:5]) if locked.command_protocol >= 1 else []
+        for command in commands:
+            command.status = 'delivered'
+            command.delivered_at = now
+            command.attempts += 1
+            command.save(update_fields=['status', 'delivered_at', 'attempts'])
+    return Response({'ok':True, 'commands':[{
+        'id':str(command.pk), 'type':command.command_type, 'params':command.params,
+    } for command in commands]})
