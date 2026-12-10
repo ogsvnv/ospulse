@@ -6,11 +6,11 @@ from datetime import datetime
 import re
 import sys
 
-_DATE_RE = re.compile(r"\\d{2}\\.\\d{2}\\.\\d{2}\\Z")
+_DATE_RE = re.compile(r"\d{2}\.\d{2}\.\d{2}\Z")
 _VERSION_RE = re.compile(
-    r"(?P<date>\\d{2}\\.(?:0[1-9]|1[0-2])\\."
-    r"(?:0[1-9]|[12][0-9]|3[01]))\\."
-    r"(?P<sequence>[1-9][0-9]*)\\Z"
+    r"(?P<date>\d{2}\.(?:0[1-9]|1[0-2])\."
+    r"(?:0[1-9]|[12][0-9]|3[01]))\."
+    r"(?P<sequence>[1-9][0-9]*)\Z"
 )
 _TAG_PREFIXES = ("refs/tags/v", "refs/tags/deploy-reservation-")
 
@@ -30,7 +30,6 @@ def next_version(date_value, refs):
     """Return the first unused sequence for date_value."""
     if not valid_date(date_value):
         raise ValueError(f"Invalid CalVer date: {date_value}")
-
     highest = 0
     for ref in refs:
         for prefix in _TAG_PREFIXES:
