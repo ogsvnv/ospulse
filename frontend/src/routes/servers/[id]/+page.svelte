@@ -3,6 +3,7 @@
     import {onMount} from 'svelte';
     import {page} from '$app/state';
     import {redirectToLogin} from '$lib/auth.js';
+    import {tokenAccess, tokenRequest} from '$lib/token-api.js';
     import {agentVersionLabel} from '$lib/agent-version.js';
     import {poll,periods,percent,speed,bytes,uptime,statusLabel} from '$lib/monitoring.js';
     import SitesPanel from '$lib/SitesPanel.svelte';
@@ -11,6 +12,7 @@
     let host=$state<any>(null), graph=$state<any>(null), events=$state<any[]>([]), error=$state(''), tab=$state('Обзор'), period=$state('10m');
     let runner:{trigger:()=>void,stop:()=>void}|undefined;
     let loadedPeriod=$state('');
+    let csrf=$state(''), canDelete=$state(false), deleting=$state(false), deleteError=$state('');
     const tabs=['Обзор','Ресурсы','Сеть','Диски','Модули','Доступность','Сайты','Инструменты'];
     const charts=[['cpu','CPU','%'],['ram','RAM','%'],['swap','Swap','%'],['disk','Диск /','%'],['load','Load Average',''],['rx','Входящий трафик','Мбит/с'],['tx','Исходящий трафик','Мбит/с']];
     async function get(url:string){
@@ -30,7 +32,21 @@
             error='';
         }catch{error='Не удалось обновить данные сервера'}
     }
-    onMount(()=>{if(page.url.searchParams.has('object'))tab='Модули';runner=poll(refresh);return()=>runner?.stop()});
+    onMount(()=>{
+        if(page.url.searchParams.has('object'))tab='Модули';
+        runner=poll(refresh);
+        tokenAccess().then(value=>{csrf=value||'';canDelete=!!value}).catch(()=>{});
+        return()=>runner?.stop();
+    });
+    async function deleteHost(){
+        if(!host||!canDelete||deleting)return;
+        if(!confirm(`Удалить узел «${host.name}»? Все метрики, история доступности и связанные проблемы будут удалены без возможности восстановления. Связанные сайты сохранятся.`))return;
+        deleting=true;deleteError='';
+        try{
+            await tokenRequest(fetch,{path:host.id+'/delete/',csrf,data:{}});
+            location.assign('/');
+        }catch(e){deleteError=e instanceof Error?e.message:'Не удалось удалить узел.';deleting=false;}
+    }
     function selectPeriod(value:string){if(period!==value){period=value;runner?.trigger()}}
     function outage(index:number){
         const event=events[index],next=events[index+1];
@@ -45,6 +61,8 @@
 {#if !host&&!error}<p class="muted" role="status">Загрузка…</p>{/if}
 {#if host}
     <div class="node-title"><h1>{host.name}</h1><StatusBadge state={host.online?'online':host.last_seen?'offline':'waiting'} label={statusLabel(host)}/></div>
+    {#if canDelete}<button class="danger delete-host" onclick={deleteHost} disabled={deleting}>{deleting?'Удаление…':'Удалить узел'}</button>{/if}
+    {#if deleteError}<p class="offline" role="alert">{deleteError}</p>{/if}
     <p class="muted">{statusLabel(host)} · {host.inventory?.distribution||host.metrics.os||'—'} · Uptime: {uptime(host.metrics.uptime)}</p>
     <p class="muted">{agentVersionLabel(host.agent_version,host.online)} · Последняя связь: {host.last_seen?new Date(host.last_seen).toLocaleString('ru-RU'):'—'}</p>
     <nav aria-label="Разделы сервера">{#each tabs as t}<button onclick={()=>tab=t} class:active={tab===t}>{t}</button>{/each}</nav>
@@ -89,5 +107,6 @@
     {/if}
 {/if}
 <style>
+ .danger{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger)}.delete-host{margin:8px 0 12px}.delete-host:disabled{opacity:.55;cursor:not-allowed}
  .node-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.node-title h1{margin:0}nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center}.active{background:var(--primary);color:var(--on-primary)}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:var(--muted)}.card{overflow-wrap:anywhere}
 </style>

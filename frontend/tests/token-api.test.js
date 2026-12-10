@@ -22,3 +22,19 @@ test('permission and validation failures', async () => {
     await assert.rejects(tokenRequest(async()=>new Response(null,{status:403})), /Доступ запрещён/);
     await assert.rejects(tokenRequest(async()=>Response.json({error:'duplicate'},{status:409})), /duplicate/);
 });
+
+
+test('delete action uses authenticated POST with CSRF and handles errors', async () => {
+    const result = await tokenRequest(async (url, opts) => {
+        assert.equal(url, '/api/api-tokens/42/delete/');
+        assert.equal(opts.method, 'POST');
+        assert.equal(opts.credentials, 'same-origin');
+        assert.equal(opts.headers['X-CSRFToken'], 'csrf');
+        return Response.json({deleted: true, id: 42});
+    }, {path: '42/delete/', csrf: 'csrf', data: {}});
+    assert.deepEqual(result, {deleted: true, id: 42});
+    await assert.rejects(
+        tokenRequest(async () => Response.json({error: 'missing'}, {status: 404})),
+        /missing/,
+    );
+});
