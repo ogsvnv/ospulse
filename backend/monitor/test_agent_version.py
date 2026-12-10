@@ -23,8 +23,13 @@ class AgentVersionTests(TestCase):
 
     def test_version_lifecycle(self):
         self.assertIsNone(self.detail()['agent_version'])
-        self.assertEqual(self.ingest().status_code, 200)
+        response = self.client.post(
+            '/api/ingest/', self.metrics, content_type='application/json',
+            HTTP_AUTHORIZATION='Bearer wob', HTTP_X_REAL_IP='203.0.113.7',
+        )
+        self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.detail()['agent_version'])
+        self.assertEqual(self.detail()['ip_address'], '203.0.113.7')
         self.assertEqual(self.ingest(agent_version='0.1.1').status_code, 200)
         self.host.refresh_from_db()
         self.assertEqual(self.host.agent_version, '0.1.1')
@@ -60,3 +65,11 @@ class AgentVersionTests(TestCase):
     def test_invalid_token_cannot_change_version(self):
         self.assertEqual(self.ingest(token='wrong', agent_version='1.0.0').status_code, 401)
         self.assertIsNone(self.detail()['agent_version'])
+
+    def test_invalid_reported_ip_is_not_exposed(self):
+        response = self.client.post(
+            '/api/ingest/', self.metrics, content_type='application/json',
+            HTTP_AUTHORIZATION='Bearer wob', HTTP_X_REAL_IP='not-an-ip',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.detail()['ip_address'])
