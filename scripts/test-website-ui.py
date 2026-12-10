@@ -96,6 +96,11 @@ with sync_playwright() as pw:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (theme,width)
         navigate("Серверы")
         page.get_by_role("link",name=re.compile("Demo node")).wait_for()
+        card = page.locator("[data-server-card]")
+        assert card.count() == 1
+        for metric in ("CPU", "RAM", "Диск /", "Load Average"):
+            card.get_by_text(metric, exact=True).wait_for()
+        card.get_by_text("IP не определён", exact=True).wait_for()
         page.get_by_label("Поиск серверов").fill("missing-node")
         page.get_by_text("Нет серверов по выбранным фильтрам.").wait_for()
         page.get_by_label("Поиск серверов").fill("")
