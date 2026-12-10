@@ -15,6 +15,7 @@ import website_client
 from monitor_modules import ModuleMonitor
 
 VERSION = "0.1.2"
+_DEFAULT_VERSION = VERSION
 _CALVER_VERSION = re.compile(
     r"\d{2}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*"
 )
@@ -29,10 +30,10 @@ def load_version(path=Path("/etc/ospulse/version")):
     try:
         value = path.read_text(encoding="utf-8").strip()
     except OSError:
-        return VERSION
+        return _DEFAULT_VERSION
     if _CALVER_VERSION.fullmatch(value) or _SEMVER_VERSION.fullmatch(value):
         return value
-    return VERSION
+    return _DEFAULT_VERSION
 
 
 VERSION = load_version()
