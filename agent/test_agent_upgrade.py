@@ -43,11 +43,15 @@ repo=unused
         )
         env = dict(os.environ, TEST_TAG_OUTPUT=tag_output, TEST_HELPER_RC=str(rc))
         return subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True, env=env, timeout=10
+            ["bash", "-c", script], capture_output=True, text=True,
+            env=env, timeout=10
         )
 
     def test_update_uses_latest_calver_tag(self):
-        tags = "abc123\\trefs/tags/v26.12.09.8\\ndef456\\trefs/tags/v26.12.10.1\\n"
+        tags = (
+            "abc123\\trefs/tags/v26.12.09.8\\n"
+            "def456\\trefs/tags/v26.12.10.1\\n"
+        )
         result = self.run_installer(tags)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("NEW_INSTALLER:update:26.12.10.1", result.stdout)

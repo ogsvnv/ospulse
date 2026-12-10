@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+from calcver import next_version
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "deploy.sh"
@@ -36,7 +38,9 @@ class DeploymentTests(unittest.TestCase):
         shutil.copyfile(SOURCE, self.repo / "deploy.sh")
         (self.repo / "scripts").mkdir()
         shutil.copyfile(CALCVER, self.repo / "scripts" / "calcver.py")
-        (self.repo / "scripts" / "install-local-release.sh").write_text("#!/usr/bin/env bash\\n")
+        (self.repo / "scripts" / "install-local-release.sh").write_text(
+            "#!/usr/bin/env bash\\n"
+        )
         for file in ("install-server.sh", "install-agent.sh"):
             (self.repo / file).write_text("#!/usr/bin/env bash\\n")
         for folder in ("backend", "frontend", "agent"):
@@ -52,8 +56,13 @@ class DeploymentTests(unittest.TestCase):
         self.git("commit", "-qam", "redesign")
         self.feature = self.git("rev-parse", "HEAD").strip()
         self.git("push", "-q", "origin", "feature/redesign")
-        self.fake("ssh", '#!/bin/sh\\necho "SSH MUST NOT RUN" >&2\\nexit 99\\n')
-        self.fake("docker", '''#!/usr/bin/env bash
+        self.fake(
+            "ssh",
+            '#!/bin/sh\\necho "SSH MUST NOT RUN" >&2\\nexit 99\\n',
+        )
+        self.fake(
+            "docker",
+            '''#!/usr/bin/env bash
 set -eu
 case "$1" in
   info) echo x86_64 ;;
@@ -82,7 +91,8 @@ case "$1" in
     ;;
   *) exit 98 ;;
 esac
-''')
+''',
+        )
 
     def fake(self, name, content):
         path = self.bin / name
@@ -94,6 +104,13 @@ esac
             ["git", *args], cwd=self.repo, text=True, stderr=subprocess.STDOUT
         )
 
+    def remote_tags(self):
+        return self.git("ls-remote", "--refs", "--tags", "origin")
+
+    def expected_version(self):
+        refs = [line.split()[1] for line in self.remote_tags().splitlines()]
+        return next_version("26.12.10", refs)
+
     def deploy(self, *args):
         result_env = dict(self.env)
         selected = "main"
@@ -101,7 +118,7 @@ esac
             if arg == "--branch":
                 selected = args[index + 1]
         result_env["DEPLOY_TEST_SHA"] = self.stable if selected == "main" else self.feature
-        result_env["DEPLOY_TEST_VERSION"] = self.expected_version(args)
+        result_env["DEPLOY_TEST_VERSION"] = self.expected_version()
         return subprocess.run(
             ["bash", "deploy.sh", "--build-only", *args],
             cwd=self.repo,
@@ -112,20 +129,14 @@ esac
             timeout=30,
         )
 
-    @staticmethod
-    def expected_version(args):
-        return "26.12.10.1"
-
-    def remote_tags(self):
-        return self.git("ls-remote", "--refs", "--tags", "origin")
-
     def test_default_main_from_feature_checkout(self):
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(self.stable, result.stdout)
         self.assertIn("26.12.10.1", result.stdout)
-        self.assertIn("OSPULSE_VERSION=26.12.10.1", self.log.read_text())
-        self.assertIn("stable", self.log.read_text())
+        log = self.log.read_text()
+        self.assertIn("OSPULSE_VERSION=26.12.10.1", log)
+        self.assertIn("stable", log)
         self.assertEqual(self.git("branch", "--show-current").strip(), "feature/redesign")
         self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.feature)
 
@@ -145,12 +156,18 @@ esac
         self.assertIn("режим build-only", result.stdout)
 
     def test_sequence_includes_existing_and_reserved_tags(self):
-        self.git("push", "-q", "origin", f"{self.stable}:refs/tags/v26.12.10.1")
-        self.git("push", "-q", "origin", f"{self.stable}:refs/tags/deploy-reservation-26.12.10.3")
+        self.git(
+            "push", "-q", "origin",
+            f"{self.stable}:refs/tags/v26.12.10.1",
+        )
+        self.git(
+            "push", "-q", "origin",
+            f"{self.stable}:refs/tags/deploy-reservation-26.12.10.3",
+        )
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("26.12.10.4", result.stdout)
-        self.assertIn("OSPULSE_VERSION=26.12.10.1", self.log.read_text()) is False
+        self.assertIn("OSPULSE_VERSION=26.12.10.4", self.log.read_text())
 
     def test_dirty_checkout_rejected(self):
         (self.repo / "backend" / "marker").write_text("uncommitted")

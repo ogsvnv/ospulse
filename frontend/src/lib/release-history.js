@@ -6,7 +6,7 @@ export function parseHistory(markdown) {
     for (const raw of markdown.split(/\r?\n/)) {
         const line = raw.trim();
         if (line.startsWith('## ')) {
-            const match = /^## (\d+\.\d+\.\d+)(?:\s+(.+))?$/.exec(line);
+            const match = /^## ((?:\d{2}\.\d{2}\.\d{2}\.\d+)|(?:\d+\.\d+\.\d+))(?:\s+(.+))?$/.exec(line);
             release = match ? {version: match[1], heading: match[2] || '', groups: []} : null;
             group = null;
             if (release) releases.push(release);
