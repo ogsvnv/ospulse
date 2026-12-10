@@ -7,6 +7,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from .models import Host
+from .websites.models import Website
 from .tokens import create_host, rotate_host
 
 
@@ -52,10 +53,18 @@ def tokens(request):
 @authentication_classes([SessionAuthentication])
 @permission_classes([TokenAdministrator])
 def token_action(request, pk, action):
-    if action not in ('rotate', 'revoke'):
+    if action not in ('rotate', 'revoke', 'delete'):
         return private_response({'error': 'Неизвестная операция.'}, 404)
     with transaction.atomic():
         host = get_object_or_404(Host.objects.select_for_update(), pk=pk)
+        if action == 'delete':
+            # Website probe IDs are stored in JSON, so SET_NULL cannot clean them.
+            for site in Website.objects.only('pk', 'probes').iterator():
+                if pk in site.probes:
+                    site.probes = [probe for probe in site.probes if probe != pk]
+                    site.save(update_fields=['probes'])
+            host.delete()
+            return private_response({'deleted': True, 'id': pk})
         if action == 'revoke':
             host.token_active = False
             host.save(update_fields=['token_active'])
