@@ -6,6 +6,7 @@
     import {redirectToLogin} from '$lib/auth.js';
     import {agentVersionLabel} from '$lib/agent-version.js';
     import {poll,percent,speed,uptime,bytes,statusLabel,finite} from '$lib/monitoring.js';
+
     let hosts=$state<any[]>([]), error=$state(''), loaded=$state(false);
     let query=$state(''), filter=$state('all'), updated=$state('');
     const hostState=(h:any)=>h.online?'online':h.last_seen?'offline':'waiting';
@@ -16,11 +17,18 @@
         else counts.waiting++;
         return counts;
     },{online:0,offline:0,waiting:0}));
-    let visible=$derived(hosts.filter(h=>
-        (filter==='all'||hostState(h)===filter)
-        && h.name.toLocaleLowerCase().includes(normalizedQuery)
-    ));
-    const labels={cpu:'CPU',ram:'RAM',swap:'Swap',disk:'Диск /'};
+    let visible=$derived(hosts.filter(h=>{
+        const matchesQuery=[h.name,h.ip_address].some(value=>
+            String(value||'').toLocaleLowerCase().includes(normalizedQuery)
+        );
+        return (filter==='all'||hostState(h)===filter)&&matchesQuery;
+    }));
+    const metrics=[
+        {key:'cpu',label:'CPU'},
+        {key:'ram',label:'RAM'},
+        {key:'disk',label:'Диск /'},
+        {key:'load',label:'Load Average'}
+    ];
     async function refresh(){
         try{
             const r=await fetch('/api/hosts/',{cache:'no-store'});
@@ -28,6 +36,10 @@
             if(!r.ok)throw Error();
             hosts=await r.json();loaded=true;error='';updated=new Date().toLocaleTimeString('ru-RU');
         }catch{error='Не удалось обновить данные'}
+    }
+    function metricValue(host:any,key:string){
+        const value=host.metrics?.[key];
+        return key==='load'?(finite(value)?value.toFixed(2):'—'):percent(value);
     }
     onMount(()=>poll(refresh).stop);
 </script>
@@ -41,30 +53,104 @@
 </div>
 {#if error}<p role="alert" class="offline">{error}</p>{/if}
 {#if !loaded&&!error}<p role="status" class="muted">Загрузка серверов…</p>{/if}
-<div class="toolbar card"><label class="search"><Icon name="search" size={18}/><input aria-label="Поиск серверов" placeholder="Поиск по имени" bind:value={query}/></label><label>Состояние <select aria-label="Состояние серверов" bind:value={filter}><option value="all">Все</option><option value="online">Online</option><option value="offline">Offline</option><option value="waiting">Ожидание</option></select></label><small class="muted">{loaded?visible.length+" из "+hosts.length:"—"}</small></div>
+<div class="toolbar card">
+    <label class="search"><Icon name="search" size={18}/><input aria-label="Поиск серверов" placeholder="Поиск по имени или IP" bind:value={query}/></label>
+    <label>Состояние <select aria-label="Состояние серверов" bind:value={filter}><option value="all">Все</option><option value="online">Online</option><option value="offline">Offline</option><option value="waiting">Ожидание</option></select></label>
+    <small class="muted result-count">{loaded?visible.length+" из "+hosts.length:"—"}</small>
+</div>
 <div class="grid">
 {#each visible as h (h.id)}
-    <a class="card host" href={'/servers/'+h.id}>
-        <div class="top"><h2><Icon name="servers" size={19}/> {h.name}</h2><StatusBadge state={hostState(h)} label={statusLabel(h)}/></div>
-        <div class="meta">{h.ip_address||'IP не определён'}</div>
-        <div class="meta">{h.inventory?.distribution||h.metrics.os||'ОС не определена'}</div>
-        <div class="meta">{agentVersionLabel(h.agent_version,h.online)}</div>
-        <div class="meta">Uptime: {uptime(h.metrics.uptime)}</div>
-        {#each Object.entries(labels) as [key,label]}
-            <div class="row"><span>{label}{#if key==='ram'&&finite(h.inventory?.ram_total)} <small>· {bytes(h.inventory.ram_total)}</small>{/if}</span><b>{percent(h.metrics[key])}</b></div>
-            {#if finite(h.metrics[key])}<progress aria-label={label} max="100" value={h.metrics[key]}></progress>{:else}<div class="empty-meter"></div>{/if}
-        {/each}
-        <div class="network"><span>↓ {speed(h.metrics.rx)}</span><span>↑ {speed(h.metrics.tx)}</span></div>
-        <div class="last">Последняя связь: {h.last_seen?new Date(h.last_seen).toLocaleString('ru-RU'):'—'}</div>
+    <a class="card host-card" data-server-card href={'/servers/'+h.id} aria-label={'Сервер '+h.name}>
+        <div class="host-heading">
+            <div class="identity">
+                <span class="server-icon"><Icon name="servers" size={20}/></span>
+                <div class="host-name">
+                    <h2>{h.name}</h2>
+                    <span class="host-ip">{h.ip_address||'IP не определён'}</span>
+                </div>
+            </div>
+            <StatusBadge state={hostState(h)} label={statusLabel(h)}/>
+        </div>
+
+        <div class="host-system">
+            <span>{h.inventory?.distribution||h.metrics.os||'ОС не определена'}</span>
+            <span class="agent-version">{agentVersionLabel(h.agent_version,h.online)}</span>
+        </div>
+
+        <div class="metric-grid">
+            {#each metrics as metric}
+                <div class="metric">
+                    <div class="metric-label">{metric.label}</div>
+                    <strong>{metricValue(h,metric.key)}</strong>
+                    {#if metric.key!=='load'&&finite(h.metrics?.[metric.key])}
+                        <progress aria-label={metric.label} max="100" value={Math.min(100,Math.max(0,h.metrics[metric.key]))}></progress>
+                    {:else if metric.key==='ram'&&finite(h.inventory?.ram_total)}
+                        <small>{bytes(h.inventory.ram_total)} всего</small>
+                    {:else}
+                        <span class="metric-placeholder"></span>
+                    {/if}
+                    {#if metric.key==='ram'}<small class="metric-detail">Swap · {percent(h.metrics.swap)}</small>{/if}
+                </div>
+            {/each}
+        </div>
+
+        <div class="host-footer">
+            <div class="network">
+                <span title="Входящий трафик">↓ {speed(h.metrics.rx)}</span>
+                <span title="Исходящий трафик">↑ {speed(h.metrics.tx)}</span>
+            </div>
+            <div class="host-runtime">
+                <span>Uptime · {uptime(h.metrics.uptime)}</span>
+                <span>Связь · {h.last_seen?new Date(h.last_seen).toLocaleString('ru-RU'):'—'}</span>
+            </div>
+            <span class="open-hint">Открыть узел <span aria-hidden="true">→</span></span>
+        </div>
     </a>
 {/each}
 </div>
-{#if loaded&&!hosts.length}<div class="card">Нет серверов. Добавьте первый узел через API Token.</div>{:else if loaded&&!visible.length}<div class="card">Нет серверов по выбранным фильтрам.</div>{/if}
+{#if loaded&&!hosts.length}<div class="card empty-state">Нет серверов. Добавьте первый узел через API Token.</div>{:else if loaded&&!visible.length}<div class="card empty-state">Нет серверов по выбранным фильтрам.</div>{/if}
 <style>
 .freshness{font-size:12px}
 .add-host{display:inline-flex;align-items:center;padding:9px 13px;border-radius:9px;background:var(--primary);color:var(--on-primary);font-weight:600;text-decoration:none}
 .add-host:hover{filter:brightness(1.08)}
-.totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}.totals div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}.totals small{display:block;color:var(--muted);font-size:12px}.totals strong{font-size:29px;font-weight:650;letter-spacing:-.04em}
-.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px}.search{display:flex;align-items:center;gap:8px;flex:1 1 200px;color:var(--muted)}.search input{width:100%}.toolbar label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.host{padding:16px;min-width:0;display:block}.host:hover{border-color:var(--accent);color:var(--text);box-shadow:var(--shadow)}.top,.row,.network{display:flex;align-items:center;justify-content:space-between;gap:8px}.top{margin-bottom:10px;flex-wrap:wrap}.top h2{margin:0;font-size:18px;overflow-wrap:anywhere;display:flex;align-items:center;gap:7px}.meta,.last{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:4px 0}.row{margin-top:10px;font-size:13px}.row small{color:var(--muted)}.empty-meter{height:7px;background:var(--surface-raised);border-radius:4px;margin:5px 0}.network{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;flex-wrap:wrap;font-size:13px}.last{margin-top:8px}.grid+.card{margin-top:12px}
-@media(max-width:540px){.totals{grid-template-columns:1fr 1fr}.host{padding:13px}.toolbar{align-items:stretch}.toolbar small{flex-basis:100%}}
+.totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}
+.totals div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.totals small{display:block;color:var(--muted);font-size:12px}
+.totals strong{font-size:29px;font-weight:650;letter-spacing:-.04em}
+.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px}
+.search{display:flex;align-items:center;gap:8px;flex:1 1 200px;color:var(--muted)}
+.search input{width:100%}
+.toolbar label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.result-count{margin-left:auto}
+.host-card{position:relative;padding:17px;min-width:0;display:block;overflow:hidden;transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+.host-card::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--neutral)}
+.host-card:has(.status-badge.ok)::before{background:var(--ok)}
+.host-card:has(.status-badge.danger)::before{background:var(--danger)}
+.host-card:has(.status-badge.warning)::before{background:var(--warning)}
+.host-card:hover{border-color:var(--accent);color:var(--text);box-shadow:var(--shadow);transform:translateY(-1px)}
+.host-heading,.identity,.host-system,.host-footer,.network,.host-runtime{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.host-heading{align-items:flex-start}
+.identity{justify-content:flex-start;min-width:0}
+.server-icon{display:grid;place-items:center;width:39px;height:39px;flex:none;border:1px solid var(--line);border-radius:11px;background:var(--surface-raised);color:var(--accent)}
+.host-name{min-width:0}
+.host-name h2{margin:0;font-size:17px;overflow-wrap:anywhere}
+.host-ip{display:block;margin-top:3px;color:var(--muted);font:12px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
+.host-system{justify-content:flex-start;flex-wrap:wrap;margin:13px 0 14px;padding-bottom:12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px}
+.agent-version{margin-left:auto}
+.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.metric{min-width:0;padding:10px;background:var(--surface-raised);border:1px solid var(--line);border-radius:9px}
+.metric-label{color:var(--muted);font-size:11px}
+.metric strong{display:block;margin:3px 0 7px;font-size:21px;font-weight:700;letter-spacing:-.04em}
+.metric progress{display:block;height:5px}
+.metric small{display:block;margin-top:6px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.metric-detail{white-space:nowrap}
+.metric-placeholder{display:block;height:5px;margin-top:5px}
+.host-footer{align-items:flex-start;flex-wrap:wrap;margin-top:13px;padding-top:11px;border-top:1px solid var(--line)}
+.network{justify-content:flex-start;gap:13px;font-size:12px;font-weight:600}
+.host-runtime{align-items:flex-end;flex-direction:column;gap:2px;color:var(--muted);font-size:11px;text-align:right}
+.open-hint{display:flex;align-items:center;gap:6px;margin-left:auto;color:var(--accent);font-size:11px;font-weight:600;white-space:nowrap}
+.empty-state{margin-top:12px}
+@media(max-width:900px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.totals{grid-template-columns:1fr 1fr}.toolbar{align-items:stretch}.result-count{flex-basis:100%;margin-left:0}.host-card{padding:14px}.host-heading{align-items:flex-start}.host-runtime{width:100%;align-items:flex-start;text-align:left}.open-hint{margin-left:0}.host-footer{gap:9px}}
+@media(prefers-reduced-motion:reduce){.host-card{transition:none}.host-card:hover{transform:none}}
 </style>
