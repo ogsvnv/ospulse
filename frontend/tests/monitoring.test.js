@@ -13,3 +13,36 @@ test('chart preserves gaps',()=>{
     const result=chartSegments([point(0,0),point(10,20),point(30,40),point(40,null),point(50,50)],'cpu',10);
     assert.deepEqual(result.map(s=>s.map(p=>p.value)),[[0,20],[40],[50]]);
 });
+
+test('polling pauses while the document is hidden and resumes on visibility', async () => {
+    const listeners = new Map();
+    const previousWindow = globalThis.window;
+    const previousDocument = globalThis.document;
+    let calls = 0;
+    globalThis.window = {
+        addEventListener: (name, fn) => listeners.set('window:' + name, fn),
+        removeEventListener: (name) => listeners.delete('window:' + name),
+    };
+    globalThis.document = {
+        hidden: true,
+        addEventListener: (name, fn) => listeners.set('document:' + name, fn),
+        removeEventListener: (name) => listeners.delete('document:' + name),
+    };
+    try {
+        const {poll} = await import('../src/lib/monitoring.js');
+        const runner = poll(() => { calls += 1; });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.equal(calls, 0);
+        document.hidden = false;
+        listeners.get('document:visibilitychange')();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.equal(calls, 1);
+        document.hidden = true;
+        listeners.get('document:visibilitychange')();
+        runner.stop();
+        assert.equal(listeners.size, 0);
+    } finally {
+        globalThis.window = previousWindow;
+        globalThis.document = previousDocument;
+    }
+});

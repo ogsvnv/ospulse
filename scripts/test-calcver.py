@@ -12,7 +12,6 @@ class CalVerTests(unittest.TestCase):
             "refs/tags/v26.12.10.1",
             "refs/tags/deploy-reservation-26.12.10.3",
             "refs/tags/v26.12.09.99",
-            "refs/tags/v0.1.2",
             "refs/tags/other-26.12.10.50",
         ]
         self.assertEqual(next_version("26.12.10", refs), "26.12.10.4")

@@ -6,8 +6,12 @@ export function parseHistory(markdown) {
     for (const raw of markdown.split(/\r?\n/)) {
         const line = raw.trim();
         if (line.startsWith('## ')) {
-            const match = /^## ((?:\d{2}\.\d{2}\.\d{2}\.\d+)|(?:\d+\.\d+\.\d+))(?:\s+(.+))?$/.exec(line);
-            release = match ? {version: match[1], heading: match[2] || '', groups: []} : null;
+            const match = /^## (\d{2}\.\d{2}\.\d{2}\.\d+)(?:\s+(.+))?$/.exec(line);
+            release = match
+                ? {version: match[1], heading: match[2] || '', groups: []}
+                : line === '## Исторические выпуски до CalVer'
+                  ? {version: 'До CalVer', heading: '', groups: []}
+                  : null;
             group = null;
             if (release) releases.push(release);
         } else if (release && line.startsWith('### ')) {
@@ -25,7 +29,6 @@ export function parseHistory(markdown) {
 }
 
 // Only generate links to the project's numeric Issue/PR identifiers.
-// All other markdown remains escaped text, never raw HTML.
 export function referenceParts(text) {
     return text.split(/((?:PR )?#\d+\b)/g).filter(Boolean).map(part => {
         const match = /^(PR )?#(\d+)$/.exec(part);

@@ -1,13 +1,18 @@
 import ast
 import json
-import re
 import os
+import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 version = (root / 'VERSION').read_text().strip()
-assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid VERSION'
+calver = re.compile(
+    r'\d{2}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*'
+)
+assert calver.fullmatch(version), 'Invalid CalVer VERSION'
+datetime.strptime('20' + '.'.join(version.split('.')[:3]), '%Y.%m.%d')
 
 
 def python_version(path):
@@ -23,36 +28,33 @@ def python_version(path):
 
 assert python_version('agent/ospulse_agent.py') == version, 'Agent version mismatch'
 assert python_version('backend/config/version.py') == version, 'Backend version mismatch'
-assert json.loads((root / 'frontend/package.json').read_text())['version'] == version
+package = json.loads((root / 'frontend/package.json').read_text())
+assert 'version' not in package, 'Application version must come from root VERSION'
 assert (root / 'README.md').read_text().splitlines()[0] == '# OSPulse · CalVer'
 
 
 def releases(content):
-    pattern = r'^## ((?:\d{2}\.\d{2}\.\d{2}\.\d+)|(?:\d+\.\d+\.\d+))(?:[ \t]+[^\n]*)?$'
-    return re.findall(pattern, content, re.M)
+    return re.findall(
+        r'^## (\d{2}\.\d{2}\.\d{2}\.\d+)(?:[ \t]+[^\n]*)?$',
+        content,
+        re.M,
+    )
 
 
 history = releases((root / 'CHANGELOG.md').read_text())
-assert len(history) == len(set(history)), 'Duplicate changelog version'
-assert history and version in history, 'Fallback release must remain documented'
-calver_history = [
-    value for value in history
-    if re.fullmatch(r'\d{2}\.\d{2}\.\d{2}\.\d+', value)
-]
-semver_history = [
-    value for value in history
-    if re.fullmatch(r'\d+\.\d+\.\d+', value)
-]
-assert calver_history == sorted(
-    calver_history,
+assert len(history) == len(set(history)), 'Duplicate CalVer changelog version'
+assert (
+    '## Исторические выпуски до CalVer' in (root / 'CHANGELOG.md').read_text()
+), 'Historical release notes must remain documented'
+for dockerfile in ('backend/Dockerfile', 'frontend/Dockerfile'):
+    assert (
+        f'ARG OSPULSE_VERSION={version}' in (root / dockerfile).read_text()
+    ), dockerfile + ' fallback mismatch'
+assert history == sorted(
+    history,
     key=lambda value: tuple(map(int, value.split('.'))),
     reverse=True,
 ), 'CalVer release order'
-assert semver_history == sorted(
-    semver_history,
-    key=lambda value: tuple(map(int, value.split('.'))),
-    reverse=True,
-), 'SemVer release order'
 
 previous = os.environ.get('OSPULSE_PREVIOUS_REF', '')
 if previous and previous != '0' * 40:
@@ -62,6 +64,6 @@ if previous and previous != '0' * 40:
         cwd=root,
         text=True,
     )
-    assert set(releases(prior)) <= set(history), 'Previous changelog releases were removed'
+    assert set(releases(prior)) <= set(history), 'Previous CalVer releases were removed'
 
-print('OSPulse fallback version:', version)
+print('OSPulse CalVer fallback version:', version)

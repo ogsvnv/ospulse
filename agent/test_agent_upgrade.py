@@ -26,7 +26,7 @@ git(){
     if [[ "$1" == clone ]]; then
         local dest="${@: -1}"
         mkdir -p "$dest/agent"
-        printf '0.1.2\n' > "$dest/VERSION"
+        printf '26.12.11.2\n' > "$dest/VERSION"
         printf '%s\n' '#!/bin/bash' 'echo "NEW_INSTALLER:$1:$2"' 'exit "${TEST_HELPER_RC:-0}"' > "$dest/agent/apply-update.sh"
         return 0
     fi
@@ -56,10 +56,10 @@ repo=unused
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("NEW_INSTALLER:update:26.12.10.1", result.stdout)
 
-    def test_first_update_without_calver_tag_uses_legacy_fallback(self):
+    def test_first_update_without_calver_tag_uses_calver_fallback(self):
         result = self.run_installer("")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("NEW_INSTALLER:update:0.1.2", result.stdout)
+        self.assertIn("NEW_INSTALLER:update:26.12.11.2", result.stdout)
 
     def test_updater_error_is_propagated(self):
         result = self.run_installer("abc123\trefs/tags/v26.12.10.1\n", rc=17)

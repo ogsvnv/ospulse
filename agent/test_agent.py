@@ -16,7 +16,9 @@ class AgentTests(unittest.TestCase):
             path.write_text("26.12.10.1")
             self.assertEqual(load_version(path), "26.12.10.1")
             path.write_text("not-a-version")
-            self.assertEqual(load_version(path), "0.1.2")
+            self.assertEqual(load_version(path), "26.12.11.2")
+            path.write_text("26.02.30.1")
+            self.assertEqual(load_version(path), "26.12.11.2")
 
     def test_legacy_config(self):
         self.assertEqual(validate_config(dict(url="https://example.com/", token="abc")),
@@ -72,13 +74,13 @@ class AgentTests(unittest.TestCase):
         response = builder.return_value.open.return_value.__enter__.return_value
         response.status = 200
         response.read.return_value = b'{"ok": true}'
-        metrics = {"cpu": 1, "agent_version": "0.0.0"}
+        metrics = {"cpu": 1, "agent_version": "26.12.11.1"}
         upload(dict(url="https://example.com", token="abc"), metrics)
         request = builder.return_value.open.call_args.args[0]
         self.assertEqual(request.full_url,"https://example.com/api/ingest/")
         self.assertEqual(request.get_header("Authorization"),"Bearer abc")
         self.assertEqual(json.loads(request.data), {"cpu": 1, "agent_version": VERSION})
-        self.assertEqual(metrics["agent_version"], "0.0.0")
+        self.assertEqual(metrics["agent_version"], "26.12.11.1")
 
 
 if __name__ == "__main__":

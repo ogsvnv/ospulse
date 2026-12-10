@@ -11,11 +11,12 @@ src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 # Older installed wrappers pass only the mode; bootstrap them with VERSION.
 if [[ $# -eq 2 ]]; then version=$2; else version=$(cat "$src/VERSION"); fi
 calver_pattern='^[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$'
-semver_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
-[[ "$version" =~ $calver_pattern || "$version" =~ $semver_pattern ]] || {
+if [[ ! "$version" =~ $calver_pattern ]] || ! python3 -c \
+ 'from datetime import datetime; import sys; datetime.strptime("20" + ".".join(sys.argv[1].split(".")[:3]), "%Y.%m.%d")' \
+ "$version" >/dev/null 2>&1; then
  echo 'Некорректная версия агента' >&2
  exit 2
-}
+fi
 app=/opt/ospulse-agent
 config=/etc/ospulse/agent.json
 unit=ospulse-agent.service
