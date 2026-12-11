@@ -9,7 +9,7 @@ usage(){
 Использование: $0 [--build-only] [--host HOST]
   --build-only     сборка и проверки без SSH, тегов и изменения сервера
   --host HOST      сервер развёртывания (по умолчанию park)
-Деплой разрешён только из чистой локальной ветки main; перед сборкой она обновляется fast-forward из origin/main.
+Перед деплоем скрипт переключается на main (при наличии чистой рабочей копии); main обновляется fast-forward из origin/main.
 Версия деплоя рассчитывается по CalVer YY.MM.DD.N и Git-тегам origin.
 EOF
 }
@@ -30,9 +30,19 @@ exec 9>"$(git rev-parse --absolute-git-dir)/local-deploy.lock"
 flock -n 9 || { echo 'Локальная сборка уже выполняется' >&2; exit 1; }
 git check-ref-format "refs/heads/$branch" >/dev/null || { echo 'Недопустимое имя ветки' >&2; exit 2; }
 current_branch=$(git branch --show-current)
-[[ "$current_branch" == main ]] || { echo "Деплой разрешён только из ветки main (текущая: ${current_branch:-detached HEAD})" >&2; exit 1; }
-[[ -z "$(git status --porcelain)" ]] || { echo 'Рабочая копия должна быть чистой; сохраните изменения перед обновлением main' >&2; exit 1; }
+[[ -z "$(git status --porcelain)" ]] || {
+    echo "Рабочая копия должна быть чистой перед переключением с ${current_branch:-detached HEAD}; сохраните изменения и повторите деплой." >&2
+    exit 1
+}
 git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+if [[ "$current_branch" != main ]]; then
+    echo "Переключение ${current_branch:-detached HEAD} -> main"
+    if git show-ref --verify --quiet refs/heads/main; then
+        git switch main
+    else
+        git switch --track -c main origin/main
+    fi
+fi
 read -r ahead behind < <(git rev-list --left-right --count HEAD...origin/main)
 if (( ahead > 0 )); then
     echo "Локальная main опережает origin/main на $ahead коммит(а/ов); deploy остановлен." >&2
