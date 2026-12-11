@@ -36,6 +36,38 @@ def availability(request,pk):
     events=list(AvailabilityEvent.objects.filter(host=host).order_by('-timestamp','-pk')[:200])
     return Response([{'time':e.timestamp,'online':e.online} for e in reversed(events)])
 
+def finish_update_batch(batch):
+    pending = batch.commands.filter(status__in=['queued', 'delivered', 'updating']).exists()
+    if not pending and batch.active:
+        batch.active = False
+        batch.finished_at = timezone.now()
+        batch.save(update_fields=['active', 'finished_at'])
+
+
+def update_command_progress(host, agent_version, now):
+    commands = AgentCommand.objects.select_for_update().filter(
+        host=host, command_type='UPDATE_AGENT', status__in=['queued', 'delivered', 'updating'],
+    ).select_related('batch')
+    for command in commands:
+        target = command.params.get('target_version', '')
+        current = tuple(int(part) for part in agent_version.split('.')) if agent_version else ()
+        expected = tuple(int(part) for part in target.split('.')) if target else ()
+        if expected and current >= expected:
+            command.status = 'succeeded'
+            command.result = {'agent_version': agent_version}
+            command.finished_at = now
+            command.save(update_fields=['status', 'result', 'finished_at'])
+            if command.batch_id:
+                finish_update_batch(command.batch)
+        elif command.delivered_at and command.delivered_at < now - timedelta(minutes=15):
+            command.status = 'failed'
+            command.error = 'update_timeout'
+            command.finished_at = now
+            command.save(update_fields=['status', 'error', 'finished_at'])
+            if command.batch_id:
+                finish_update_batch(command.batch)
+
+
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
@@ -46,7 +78,7 @@ def ingest(request):
     if not h: return Response(status=401)
     d=request.data
     if not isinstance(d,dict): return Response(status=400)
-    if 'command_protocol' in d and (type(d['command_protocol']) is not int or d['command_protocol'] not in (0, 1)):
+    if 'command_protocol' in d and (type(d['command_protocol']) is not int or d['command_protocol'] not in (0, 1, 2)):
         return Response({'error': 'command_protocol'}, status=400)
     if 'agent_version' in d and not valid_agent_version(d['agent_version']):
         return Response(
@@ -95,6 +127,7 @@ def ingest(request):
             host=locked, status='delivered', delivered_at__lt=now - timedelta(minutes=2),
             attempts__gte=3,
         ).update(status='failed', error='delivery_timeout', finished_at=now)
+        update_command_progress(locked, d.get('agent_version', locked.agent_version or ''), now)
         commands = list(AgentCommand.objects.select_for_update().filter(
             host=locked, status='queued', attempts__lt=3,
         ).order_by('created_at')[:5]) if locked.command_protocol >= 1 else []

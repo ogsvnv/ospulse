@@ -1,14 +1,19 @@
-from django.db import transaction
+from datetime import timedelta
+
+from django.db import IntegrityError, transaction
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+
+from config.version import VERSION
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import BasePermission, AllowAny
 from rest_framework.response import Response
 
-from .models import AgentCommand, Host
+from .models import AgentCommand, AgentUpdateBatch, Host
 from .tokens import token_digest
+from .versions import valid_agent_version
 
 
 class CommandAdministrator(BasePermission):
@@ -25,7 +30,7 @@ def serialize(command):
     return {
         'id': str(command.pk), 'type': command.command_type,
         'label': command.get_command_type_display(), 'status': command.status,
-        'result': command.result, 'error': command.error,
+        'params': command.params, 'result': command.result, 'error': command.error,
         'attempts': command.attempts, 'created_at': command.created_at,
         'delivered_at': command.delivered_at, 'finished_at': command.finished_at,
     }
@@ -48,11 +53,15 @@ def host_commands(request, pk):
         host = get_object_or_404(Host.objects.select_for_update(), pk=pk)
         if not host.token_active:
             return private({'error': 'У узла отозван токен.'}, 409)
-        if host.command_protocol < 1:
-            return private({'error': 'Сначала обновите агент: он не поддерживает команды.'}, 409)
-        if host.commands.filter(status__in=['queued', 'delivered']).exists():
+        required_protocol = 2 if command_type == 'UPDATE_AGENT' else 1
+        if host.command_protocol < required_protocol:
+            return private({'error': 'Сначала обновите агент: он не поддерживает эту команду.'}, 409)
+        if host.commands.filter(status__in=['queued', 'delivered', 'updating']).exists():
             return private({'error': 'У узла уже есть невыполненная команда.'}, 409)
-        command = AgentCommand.objects.create(host=host, command_type=command_type)
+        command = AgentCommand.objects.create(
+            host=host, command_type=command_type,
+            params={'target_version': VERSION} if command_type == 'UPDATE_AGENT' else {},
+        )
     return private(serialize(command), 201)
 
 
@@ -70,7 +79,7 @@ def command_result(request, command_id):
         return private({'error': 'Unauthorized'}, 401)
     data = request.data if isinstance(request.data, dict) else {}
     status = data.get('status')
-    if status not in ('succeeded', 'failed'):
+    if status not in ('updating', 'succeeded', 'failed'):
         return private({'error': 'Invalid status'}, 400)
     result = data.get('result', {})
     error = data.get('error', '')
@@ -82,9 +91,98 @@ def command_result(request, command_id):
         ).first()
         if command is None:
             return private({'error': 'Command not found or already completed'}, 404)
+        if status == 'updating' and command.command_type != 'UPDATE_AGENT':
+            return private({'error': 'Only agent updates can enter updating state'}, 400)
+        if status == 'succeeded' and command.command_type == 'UPDATE_AGENT':
+            return private({'error': 'Agent update completion is confirmed by heartbeat'}, 400)
         command.status = status
         command.result = result
         command.error = error
-        command.finished_at = timezone.now()
+        if status in ('succeeded', 'failed'):
+            command.finished_at = timezone.now()
         command.save(update_fields=['status', 'result', 'error', 'finished_at'])
+        if command.batch_id:
+            from .views import finish_update_batch
+            finish_update_batch(command.batch)
     return private({'ok': True})
+
+
+def serialize_batch(batch):
+    now = timezone.now()
+    batch.commands.filter(
+        status='queued', created_at__lt=now - timedelta(minutes=15),
+    ).update(status='unavailable', error='Узел не получил команду за 15 минут.', finished_at=now)
+    batch.commands.filter(
+        status__in=['delivered', 'updating'], delivered_at__lt=now - timedelta(minutes=15),
+    ).update(status='failed', error='update_timeout', finished_at=now)
+    from .views import finish_update_batch
+    finish_update_batch(batch)
+    rows = []
+    for command in batch.commands.select_related('host').order_by('host__name'):
+        rows.append({
+            'host_id': command.host_id, 'host_name': command.host.name,
+            'agent_version': command.host.agent_version,
+            'status': command.status, 'error': command.error,
+            'result': command.result, 'created_at': command.created_at,
+        })
+    counts = {}
+    for row in rows:
+        counts[row['status']] = counts.get(row['status'], 0) + 1
+    return {
+        'id': str(batch.pk), 'target_version': batch.target_version,
+        'active': batch.active, 'created_at': batch.created_at,
+        'finished_at': batch.finished_at, 'total': len(rows),
+        'counts': counts, 'hosts': rows,
+    }
+
+
+@api_view(['GET', 'POST'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([CommandAdministrator])
+def agent_updates(request):
+    if request.method == 'GET':
+        batch = AgentUpdateBatch.objects.order_by('-created_at').first()
+        return private({'batch': serialize_batch(batch) if batch else None})
+
+    target_version = VERSION
+    if not valid_agent_version(target_version):
+        return private({'error': 'Некорректная версия агента на сервере.'}, 500)
+    parts = tuple(int(part) for part in target_version.split('.'))
+    try:
+        with transaction.atomic():
+            batch = AgentUpdateBatch.objects.create(target_version=target_version)
+            now = timezone.now()
+            hosts = Host.objects.select_for_update().order_by('name')
+            for host in hosts:
+                current_parts = (
+                    tuple(int(part) for part in host.agent_version.split('.'))
+                    if host.agent_version else ()
+                )
+                if not host.token_active or not host.last_seen or host.last_seen < now - timedelta(seconds=30):
+                    status, error = 'unavailable', 'Узел не отвечает или токен отозван.'
+                elif host.command_protocol < 2:
+                    status, error = 'unsupported', 'Требуется предварительное обновление агента.'
+                elif current_parts >= parts:
+                    status, error = 'current', ''
+                elif host.commands.filter(status__in=['queued', 'delivered', 'updating']).exists():
+                    status, error = 'busy', 'У узла уже выполняется другая команда.'
+                else:
+                    status, error = 'queued', ''
+                AgentCommand.objects.create(
+                    host=host, batch=batch, command_type='UPDATE_AGENT',
+                    params={'target_version': target_version}, status=status, error=error,
+                    finished_at=now if status not in ('queued',) else None,
+                )
+            from .views import finish_update_batch
+            finish_update_batch(batch)
+    except IntegrityError:
+        return private({'error': 'Массовое обновление уже выполняется.'}, 409)
+    return private(serialize_batch(batch), 201)
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([CommandAdministrator])
+def agent_update_detail(request, batch_id):
+    batch = get_object_or_404(AgentUpdateBatch, pk=batch_id)
+    return private(serialize_batch(batch))

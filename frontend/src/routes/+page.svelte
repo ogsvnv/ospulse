@@ -5,10 +5,13 @@
     import PageHeader from '$lib/PageHeader.svelte';
     import {redirectToLogin} from '$lib/auth.js';
     import {agentVersionLabel} from '$lib/agent-version.js';
+    import {tokenAccess} from '$lib/token-api.js';
     import {poll,percent,speed,uptime,bytes,statusLabel,finite} from '$lib/monitoring.js';
 
     let hosts=$state<any[]>([]), error=$state(''), loaded=$state(false);
     let query=$state(''), filter=$state('all'), updated=$state('');
+    let csrf=$state(''), canManage=$state(false), batch=$state<any>(null);
+    let bulkBusy=$state(false), bulkError=$state('');
     const hostState=(h:any)=>h.online?'online':h.last_seen?'offline':'waiting';
     let normalizedQuery=$derived(query.trim().toLocaleLowerCase());
     let summary=$derived(hosts.reduce((counts,h)=>{
@@ -46,10 +49,61 @@
     function swapConfigured(host:any){
         return finite(host.inventory?.swap_total)&&host.inventory.swap_total>0;
     }
-    onMount(()=>poll(refresh).stop);
+    async function loadBatch(){
+        if(!canManage)return;
+        try{
+            const response=await fetch('/api/agent-updates/',{cache:'no-store',credentials:'same-origin'});
+            if(!response.ok)throw Error();
+            batch=(await response.json()).batch;bulkError='';
+        }catch{bulkError='Не удалось получить состояние массового обновления'}
+    }
+    async function startBulkUpdate(){
+        if(!canManage||bulkBusy||batch?.active)return;
+        const compatible=hosts.filter(h=>h.online&&h.command_protocol>=2).length;
+        if(!window.confirm(`Запустить обновление OSPulse Agent на всех доступных узлах?\n\nПодходящих узлов сейчас: ${compatible}. Недоступные и старые агенты будут отмечены отдельно.`))return;
+        bulkBusy=true;bulkError='';
+        try{
+            const response=await fetch('/api/agent-updates/',{
+                method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},
+                body:JSON.stringify({}),
+            });
+            const data=await response.json().catch(()=>({}));
+            if(!response.ok)throw Error(data.error||'Не удалось запустить обновление');
+            batch=data;
+        }catch(e){bulkError=e instanceof Error?e.message:'Ошибка запуска массового обновления'}
+        finally{bulkBusy=false}
+    }
+    const batchDone=$derived(batch?Math.max(0,batch.total-(batch.counts.queued||0)-(batch.counts.delivered||0)-(batch.counts.updating||0)):0);
+    const batchPercent=$derived(batch?.total?Math.round(batchDone*100/batch.total):0);
+    const commandLabels:Record<string,string>={queued:'Ожидает запуска',delivered:'Команда доставлена',updating:'Обновляется',succeeded:'Успешно обновлён',failed:'Ошибка',unavailable:'Недоступен',unsupported:'Не поддерживается',current:'Уже актуален',busy:'Занят другой командой'};
+    onMount(()=>{
+        const polling=poll(refresh);
+        let timer:number|undefined;
+        tokenAccess().then(value=>{
+            if(value){csrf=value;canManage=true;loadBatch();timer=window.setInterval(()=>{if(batch?.active)loadBatch()},3000)}
+        }).catch(()=>{});
+        return ()=>{polling.stop();if(timer)window.clearInterval(timer)};
+    });
 </script>
 <svelte:head><title>Серверы · OSPulse</title></svelte:head>
-<PageHeader title="Серверы" subtitle="Состояние и ресурсы подключённых узлов" eyebrow="ИНФРАСТРУКТУРА"><a class="add-host" href="/api-tokens/">＋ Добавить узел</a><span class="muted freshness">{updated?"Обновлено в "+updated:"Ожидание данных"}</span></PageHeader>
+<PageHeader title="Серверы" subtitle="Состояние и ресурсы подключённых узлов" eyebrow="ИНФРАСТРУКТУРА"><div class="header-actions">{#if canManage}<button class="bulk-update" onclick={startBulkUpdate} disabled={bulkBusy||!!batch?.active||!hosts.length}>{batch?.active?'Обновление выполняется…':'Обновить все клиенты'}</button>{/if}<a class="add-host" href="/api-tokens/">＋ Добавить узел</a><span class="muted freshness">{updated?"Обновлено в "+updated:"Ожидание данных"}</span></div></PageHeader>
+{#if bulkError}<p class="bulk-error" role="alert">{bulkError}</p>{/if}
+{#if batch}
+    <section class="card batch-panel" aria-live="polite">
+        <div class="batch-heading"><div><strong>Массовое обновление · {batch.target_version}</strong><small class="muted">{batch.active?'Выполняется':'Завершено'} · {batchDone} из {batch.total}</small></div><strong>{batchPercent}%</strong></div>
+        <progress max="100" value={batchPercent} aria-label="Прогресс массового обновления"></progress>
+        <div class="batch-counts">
+            {#each Object.entries(commandLabels) as [key,label]}
+                {#if batch.counts[key]}<span>{label}: <strong>{batch.counts[key]}</strong></span>{/if}
+            {/each}
+        </div>
+        <div class="batch-hosts">
+            {#each batch.hosts as item (item.host_id)}
+                <div class="batch-host"><strong>{item.host_name}</strong><span class={'batch-status '+item.status}>{commandLabels[item.status]||item.status}</span>{#if item.error}<small class="muted">{item.error}</small>{:else if item.status==='succeeded'}<small class="muted">Версия {item.result?.agent_version||item.agent_version||batch.target_version}</small>{/if}</div>
+            {/each}
+        </div>
+    </section>
+{/if}
 <div class="totals">
     <div><small>Всего узлов</small><strong>{hosts.length}</strong></div>
     <div><small>Online</small><strong class="online">{summary.online}</strong></div>
@@ -117,6 +171,23 @@
 {#if loaded&&!hosts.length}<div class="card empty-state">Нет серверов. Добавьте первый узел через API Token.</div>{:else if loaded&&!visible.length}<div class="card empty-state">Нет серверов по выбранным фильтрам.</div>{/if}
 <style>
 .freshness{font-size:12px}
+.header-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.bulk-update{display:inline-flex;align-items:center;padding:9px 13px;border:1px solid var(--line);border-radius:9px;background:var(--surface-raised);color:var(--text);font-weight:600;cursor:pointer}
+.bulk-update:disabled{opacity:.55;cursor:not-allowed}
+.batch-panel{margin:16px 0;padding:16px}
+.batch-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.batch-heading small{display:block;margin-top:3px}
+.batch-heading>strong{font-size:22px}
+.batch-panel progress{width:100%;height:8px}
+.batch-counts{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0;color:var(--muted);font-size:12px}
+.batch-counts strong{color:var(--text)}
+.batch-hosts{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px}
+.batch-host{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.batch-host>strong{overflow-wrap:anywhere}
+.batch-host small{grid-column:1/-1}
+.batch-status{font-size:11px;color:var(--muted);text-align:right}
+.batch-status.succeeded{color:var(--ok)}.batch-status.failed,.batch-status.unavailable{color:var(--danger)}.batch-status.updating,.batch-status.delivered{color:var(--accent)}
+.bulk-error{color:var(--danger)}
 .add-host{display:inline-flex;align-items:center;padding:9px 13px;border-radius:9px;background:var(--primary);color:var(--on-primary);font-weight:600;text-decoration:none}
 .add-host:hover{filter:brightness(1.08)}
 .totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}
@@ -157,6 +228,6 @@
 .host-runtime{align-items:flex-end;flex-direction:column;gap:2px;color:var(--muted);font-size:11px;text-align:right}
 .open-hint{display:flex;align-items:center;gap:6px;margin-left:auto;color:var(--accent);font-size:11px;font-weight:600;white-space:nowrap}
 .empty-state{margin-top:12px}
-@media(max-width:540px){.totals{grid-template-columns:1fr 1fr}.toolbar{align-items:stretch}.result-count{flex-basis:100%;margin-left:0}.host-card{padding:14px}.host-heading{align-items:flex-start}.host-runtime{width:100%;align-items:flex-start;text-align:left}.open-hint{margin-left:0}.host-footer{gap:9px}}
+@media(max-width:540px){.header-actions{justify-content:flex-start}.freshness{flex-basis:100%}.totals{grid-template-columns:1fr 1fr}.toolbar{align-items:stretch}.result-count{flex-basis:100%;margin-left:0}.host-card{padding:14px}.host-heading{align-items:flex-start}.host-runtime{width:100%;align-items:flex-start;text-align:left}.open-hint{margin-left:0}.host-footer{gap:9px}}
 @media(prefers-reduced-motion:reduce){.host-card{transition:none}.host-card:hover{transform:none}}
 </style>

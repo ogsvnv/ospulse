@@ -16,9 +16,9 @@ class AgentTests(unittest.TestCase):
             path.write_text("26.12.10.1")
             self.assertEqual(load_version(path), "26.12.10.1")
             path.write_text("not-a-version")
-            self.assertEqual(load_version(path), "26.12.11.2")
+            self.assertEqual(load_version(path), "26.12.11.3")
             path.write_text("26.02.30.1")
-            self.assertEqual(load_version(path), "26.12.11.2")
+            self.assertEqual(load_version(path), "26.12.11.3")
 
     def test_legacy_config(self):
         self.assertEqual(validate_config(dict(url="https://example.com/", token="abc")),
@@ -75,6 +75,21 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result['status'], 'succeeded')
         self.assertEqual(execute_command({'type': 'RUN_SHELL'})['status'], 'failed')
 
+    def test_update_command_writes_only_a_validated_version_request(self):
+        from ospulse_agent import execute_command
+        real_mkstemp = tempfile.mkstemp
+        with tempfile.TemporaryDirectory() as directory, \
+             patch('ospulse_agent.tempfile.mkstemp', side_effect=lambda **kwargs: real_mkstemp(dir=directory)), \
+             patch('ospulse_agent.os.replace') as replace:
+            outcome = execute_command({
+                'type': 'UPDATE_AGENT', 'params': {'target_version': '26.12.11.3'},
+            })
+        self.assertEqual(outcome['status'], 'updating')
+        self.assertEqual(replace.call_args.args[1], Path('/run/ospulse-agent-update/target-version'))
+        self.assertEqual(execute_command({
+            'type': 'UPDATE_AGENT', 'params': {'target_version': 'bad'},
+        })['status'], 'failed')
+
     def test_no_redirect(self):
         self.assertIsNone(NoRedirect().redirect_request(None,None,302,"",{}, "https://other.example"))
 
@@ -88,7 +103,7 @@ class AgentTests(unittest.TestCase):
         request = builder.return_value.open.call_args.args[0]
         self.assertEqual(request.full_url,"https://example.com/api/ingest/")
         self.assertEqual(request.get_header("Authorization"),"Bearer abc")
-        self.assertEqual(json.loads(request.data), {"cpu": 1, "agent_version": VERSION, "command_protocol": 1})
+        self.assertEqual(json.loads(request.data), {"cpu": 1, "agent_version": VERSION, "command_protocol": 2})
         self.assertEqual(metrics["agent_version"], "26.12.11.1")
 
 
