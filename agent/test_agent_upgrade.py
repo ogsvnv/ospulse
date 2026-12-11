@@ -11,6 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class UpgradeTests(unittest.TestCase):
+    def test_agent_service_can_write_only_to_update_request_directory(self):
+        unit = (ROOT / "agent" / "ospulse-agent.service").read_text()
+        self.assertIn("ProtectSystem=strict", unit)
+        self.assertIn("ReadWritePaths=/run/ospulse-agent-update", unit)
+
     def installer_function(self):
         source = (ROOT / "install-agent.sh").read_text()
         return source[source.index("install_agent(){"):source.index("\nenable_all_modules(){")]
