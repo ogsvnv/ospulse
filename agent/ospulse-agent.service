@@ -12,5 +12,6 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+ReadWritePaths=/run/ospulse-agent-update
 [Install]
 WantedBy=multi-user.target
