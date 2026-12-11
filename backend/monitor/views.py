@@ -45,9 +45,11 @@ def finish_update_batch(batch):
 
 
 def update_command_progress(host, agent_version, now):
+    # The nullable batch relation cannot be included in PostgreSQL FOR UPDATE.
+    # Load the batch lazily only when a command actually belongs to a batch.
     commands = AgentCommand.objects.select_for_update().filter(
         host=host, command_type='UPDATE_AGENT', status__in=['queued', 'delivered', 'updating'],
-    ).select_related('batch')
+    )
     for command in commands:
         target = command.params.get('target_version', '')
         current = tuple(int(part) for part in agent_version.split('.')) if agent_version else ()
