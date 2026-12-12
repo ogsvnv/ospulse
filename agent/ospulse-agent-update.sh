@@ -50,10 +50,13 @@ if ! git clone --quiet --depth 1 --branch main "$repo" "$tmp/src" 2>/dev/null ||
     git clone --quiet --depth 1 --branch "v$version" "$repo" "$tmp/src"
     source_ref="v$version"
 fi
-if [[ "$source_ref" == "v$version" ]] &&
-   [[ "$(git -C "$tmp/src" describe --tags --exact-match HEAD 2>/dev/null)" != "$source_ref" ]]; then
-    echo 'Requested release tag does not match the checked-out source' >&2
-    exit 2
+if [[ "$source_ref" == "v$version" ]]; then
+    tag_commit=$(git -C "$tmp/src" rev-parse --verify "refs/tags/$source_ref^{commit}" 2>/dev/null || true)
+    head_commit=$(git -C "$tmp/src" rev-parse --verify 'HEAD^{commit}')
+    if [[ -z "$tag_commit" || "$tag_commit" != "$head_commit" ]]; then
+        echo 'Requested release tag does not match the checked-out source' >&2
+        exit 2
+    fi
 fi
 bash "$tmp/src/agent/apply-update.sh" update "$version"
 rm -f -- "$target_file"
