@@ -16,7 +16,7 @@
   const sorted = $derived([...filtered].sort((a:any,b:any)=>{
     if (sortKey === 'host') {
       const byHost = a.host.localeCompare(b.host, 'ru', {numeric:true});
-      if (byHost) return byHost;
+      if (byHost) return byHost * sortDirection;
       const rank = (value:string) => ({dead:0,exited:1,restarting:2,paused:3,running:4}[value] ?? 5);
       return rank(String(a.state||'')) - rank(String(b.state||'')) || String(a.name).localeCompare(String(b.name),'ru');
     }
