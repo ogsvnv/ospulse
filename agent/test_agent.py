@@ -16,9 +16,9 @@ class AgentTests(unittest.TestCase):
             path.write_text("26.12.10.1")
             self.assertEqual(load_version(path), "26.12.10.1")
             path.write_text("not-a-version")
-            self.assertEqual(load_version(path), "26.12.11.3")
+            self.assertEqual(load_version(path), "26.12.12.1")
             path.write_text("26.02.30.1")
-            self.assertEqual(load_version(path), "26.12.11.3")
+            self.assertEqual(load_version(path), "26.12.12.1")
 
     def test_legacy_config(self):
         self.assertEqual(validate_config(dict(url="https://example.com/", token="abc")),
