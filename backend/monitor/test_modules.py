@@ -28,6 +28,17 @@ class ModulesTests(TestCase):
 
     def test_invalid_module(self):
         for value in ([], {'docker':{'status':'ok','collected_at':True}},
-                      {'docker':{'status':'ok','collected_at':1790000000,'rows':[{'name':'x'}]*49}}):
+                      {'docker':{'status':'ok','collected_at':1790000000,'rows':[{'name':'x'}]*257}}):
             self.assertEqual(self.ingest(modules=value).status_code,400)
         self.assertEqual(Sample.objects.count(),0)
+
+
+    def test_dockers_endpoint_returns_latest_inventory_by_host(self):
+        payload = {'docker': {'status': 'ok', 'collected_at': 1790000000,
+                              'rows': [{'id': 'abc123', 'name': 'web',
+                                        'image': 'nginx:1.29', 'state': 'running'}]}}
+        self.assertEqual(self.ingest(modules=payload).status_code, 200)
+        response = self.client.get('/api/dockers/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()[0]['name'], 'test')
+        self.assertEqual(response.json()[0]['docker']['rows'][0]['name'], 'web')

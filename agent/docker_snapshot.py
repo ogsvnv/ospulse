@@ -10,7 +10,7 @@ from pathlib import Path
 
 DIRECTORY = Path('/run/ospulse-docker')
 DOCKER = ['/usr/bin/docker', '--host', 'unix:///var/run/docker.sock']
-MAX = 48
+MAX = 256
 FORMAT = '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},"started_at":{{json .State.StartedAt}},"restarts":{{json .RestartCount}}}'
 
 
@@ -20,7 +20,7 @@ def command(args):
 
 
 def collect():
-    ids = command(['ps', '-a', '--last', str(MAX), '--format', '{{.ID}}']).split()
+    ids = command(['ps', '-a', '--format', '{{.ID}}']).split()
     if len(ids) > MAX or any(len(cid) != 12 or any(c not in '0123456789abcdef' for c in cid) for cid in ids):
         raise ValueError('Invalid IDs')
     if not ids:

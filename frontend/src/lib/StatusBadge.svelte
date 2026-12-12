@@ -1,8 +1,8 @@
 <script>
   export let state="unknown";
   export let label="";
-  const tone={up:"ok",online:"ok",working:"ok",down:"danger",offline:"danger",partial:"warning",slow:"warning",incomplete_down:"warning",incomplete_up:"warning",maintenance:"warning",late:"warning",waiting:"neutral",disabled:"neutral",unknown:"neutral"};
-  const labels={up:"Доступен",online:"Online",working:"Выполняет проверки",down:"Недоступен",offline:"Offline",partial:"Частично доступен",slow:"Медленный ответ",incomplete_down:"Неполные данные",incomplete_up:"Неполные данные",maintenance:"Обслуживание",waiting:"Ожидание",disabled:"Отключён",unknown:"Нет данных"};
+  const tone={up:"ok",online:"ok",working:"ok",running:"ok",down:"danger",offline:"danger",exited:"danger",dead:"danger",restarting:"warning",paused:"warning",partial:"warning",slow:"warning",incomplete_down:"warning",incomplete_up:"warning",maintenance:"warning",late:"warning",waiting:"neutral",disabled:"neutral",unknown:"neutral"};
+  const labels={up:"Доступен",online:"Online",working:"Выполняет проверки",running:"Running",down:"Недоступен",offline:"Offline",exited:"Exited",dead:"Dead",restarting:"Restarting",paused:"Paused",partial:"Частично доступен",slow:"Медленный ответ",incomplete_down:"Неполные данные",incomplete_up:"Неполные данные",maintenance:"Обслуживание",waiting:"Ожидание",disabled:"Отключён",unknown:"Нет данных"};
 </script>
 <span class={"status-badge "+(tone[state]||"neutral")}><i aria-hidden="true"></i>{label||labels[state]||state}</span>
 <style>

@@ -28,6 +28,7 @@
   let sitesOpen = $state(true);
   const links = [
     ["/", "Серверы", "servers"],
+    ["/dockers/", "Dockers", "docker"],
     ["/sites/", "Сайты", "sites"],
     ["/alerts/", "Проблемы и уведомления", "alerts"],
     ["/api-tokens/", "API Token", "key"],

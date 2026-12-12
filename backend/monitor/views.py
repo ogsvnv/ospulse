@@ -141,3 +141,16 @@ def ingest(request):
     return Response({'ok':True, 'commands':[{
         'id':str(command.pk), 'type':command.command_type, 'params':command.params,
     } for command in commands]})
+
+
+@api_view(['GET'])
+def dockers(request):
+    """Return the latest Docker inventory without querying remote Docker daemons."""
+    now = timezone.now()
+    result = []
+    for host in Host.objects.order_by('name'):
+        module = (host.latest.get('modules') or {}).get('docker') or {}
+        result.append({'id': host.pk, 'name': host.name,
+                       'online': bool(host.last_seen and host.last_seen > now - timedelta(seconds=30)),
+                       'last_seen': host.last_seen, 'docker': module})
+    return Response(result)

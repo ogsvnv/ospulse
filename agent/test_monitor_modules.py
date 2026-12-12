@@ -55,6 +55,15 @@ class ModuleTests(unittest.TestCase):
         self.assertNotIn('Env',docker_snapshot.FORMAT)
         self.assertNotIn('Mounts',docker_snapshot.FORMAT)
 
+    @patch('docker_snapshot.command')
+    def test_docker_inventory_is_not_silently_truncated(self, command):
+        command.return_value = '\n'.join(f'{index:012x}' for index in range(docker_snapshot.MAX + 1))
+        with self.assertRaises(ValueError):
+            docker_snapshot.collect()
+        args = command.call_args.args[0]
+        self.assertEqual(args[:2], ['ps', '-a'])
+        self.assertNotIn('--last', args)
+
     def test_initial_snapshot(self):
         monitor=ModuleMonitor()
         self.assertEqual(monitor.snapshot()['docker']['status'],'pending')
