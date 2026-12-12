@@ -129,12 +129,12 @@ esac
             timeout=30,
         )
 
-    def test_non_main_checkout_is_rejected(self):
+    def test_non_main_checkout_switches_to_main_before_build(self):
         self.git("switch", "-q", "feature/redesign")
         result = self.deploy()
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("только из ветки main", result.stdout)
-        self.assertFalse(self.log.exists())
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Переключение feature/redesign -> main", result.stdout)
+        self.assertIn("stable", self.log.read_text())
 
     def test_explicit_feature_branch_is_rejected(self):
         result = self.deploy("--branch", "feature/redesign")
