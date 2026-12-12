@@ -40,17 +40,20 @@ if requested < installed:
 PYVERSION
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-# Prefer the deployed main revision; fall back to the immutable release tag.
-if git clone --quiet --depth 1 --branch main "$repo" "$tmp/src" 2>/dev/null &&
+# Use main only when its declared version matches; otherwise use the exact
+# immutable release tag. The tag is authoritative because VERSION may describe
+# the server release cadence rather than the agent release cadence.
+source_ref=main
+if ! git clone --quiet --depth 1 --branch main "$repo" "$tmp/src" 2>/dev/null ||
    [[ "$(tr -d '\r\n' < "$tmp/src/VERSION")" != "$version" ]]; then
     rm -rf -- "$tmp/src"
-fi
-if [[ ! -d "$tmp/src/.git" ]]; then
     git clone --quiet --depth 1 --branch "v$version" "$repo" "$tmp/src"
+    source_ref="v$version"
 fi
-[[ "$(tr -d '\r\n' < "$tmp/src/VERSION")" == "$version" ]] || {
-    echo 'Requested version does not match the source revision' >&2
+if [[ "$source_ref" == "v$version" ]] &&
+   [[ "$(git -C "$tmp/src" describe --tags --exact-match HEAD 2>/dev/null)" != "$source_ref" ]]; then
+    echo 'Requested release tag does not match the checked-out source' >&2
     exit 2
-}
+fi
 bash "$tmp/src/agent/apply-update.sh" update "$version"
 rm -f -- "$target_file"
