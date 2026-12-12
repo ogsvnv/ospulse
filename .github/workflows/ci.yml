@@ -24,6 +24,7 @@ jobs:
       - run: python -m compileall -q agent backend
       - run: bash -n install-agent.sh && bash -n agent/apply-update.sh && bash -n install-server.sh && bash -n deploy.sh
       - run: python scripts/test-deploy-branch.py
+      - run: bash -n scripts/repair-agent-updaters.sh && python scripts/test-agent-updater-repair.py -v
   postgres:
     runs-on: ubuntu-latest
     services:
