@@ -10,7 +10,7 @@ CONFIG = Path('/etc/ospulse/modules.json')
 DOCKER_SNAPSHOT = Path('/run/ospulse-docker/snapshot.json')
 UNIT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.@:\\-]{0,119}\.service')
 MAX_SERVICES = 16
-MAX_CONTAINERS = 48
+MAX_CONTAINERS = 256
 PERIOD = 30
 
 
@@ -76,7 +76,7 @@ def docker_metrics(enabled, path=DOCKER_SNAPSHOT):
     if not enabled:
         return result('disabled')
     try:
-        data = read_json(path, 65536)
+        data = read_json(path, 262144)
         if not isinstance(data, dict) or type(data.get('collected_at')) is not int:
             raise ValueError
         age = time.time() - data['collected_at']
