@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class UpgradeTests(unittest.TestCase):
+    def test_update_helper_treats_release_tag_as_version_authority(self):
+        source = (ROOT / "agent" / "ospulse-agent-update.sh").read_text()
+        self.assertIn('git clone --quiet --depth 1 --branch "v$version"', source)
+        self.assertIn('git describe --tags --exact-match HEAD', source)
+        self.assertIn("server release cadence rather than the agent release cadence", source)
+        self.assertNotIn("Requested version does not match the source revision", source)
+
     def test_agent_service_can_write_only_to_update_request_directory(self):
         unit = (ROOT / "agent" / "ospulse-agent.service").read_text()
         self.assertIn("ProtectSystem=strict", unit)
