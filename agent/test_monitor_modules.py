@@ -54,6 +54,9 @@ class ModuleTests(unittest.TestCase):
         self.assertIn('--format',args)
         self.assertNotIn('Env',docker_snapshot.FORMAT)
         self.assertNotIn('Mounts',docker_snapshot.FORMAT)
+        self.assertIn('index .State', docker_snapshot.FORMAT)
+        self.assertIn('Health', docker_snapshot.FORMAT)
+        self.assertNotIn('.State.Health', docker_snapshot.FORMAT)
 
     @patch('docker_snapshot.command')
     def test_docker_inventory_is_not_silently_truncated(self, command):

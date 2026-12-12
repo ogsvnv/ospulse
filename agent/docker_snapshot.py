@@ -11,7 +11,7 @@ from pathlib import Path
 DIRECTORY = Path('/run/ospulse-docker')
 DOCKER = ['/usr/bin/docker', '--host', 'unix:///var/run/docker.sock']
 MAX = 256
-FORMAT = '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},"started_at":{{json .State.StartedAt}},"restarts":{{json .RestartCount}}}'
+FORMAT = '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}},"started_at":{{json .State.StartedAt}},"restarts":{{json .RestartCount}}}'
 
 
 def command(args):
