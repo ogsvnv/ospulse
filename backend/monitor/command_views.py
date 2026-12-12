@@ -8,10 +8,11 @@ from django.utils import timezone
 from config.version import VERSION
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
-from rest_framework.permissions import BasePermission, AllowAny
+from rest_framework.permissions import BasePermission, AllowAny, IsAdminUser
 from rest_framework.response import Response
 
-from .models import AgentCommand, AgentUpdateBatch, Host
+from .models import AgentCommand, AgentUpdateBatch, Host, LogEvent
+from .logs import command_event_message, record_command_event
 from .tokens import token_digest
 from .versions import valid_agent_version
 
@@ -62,6 +63,7 @@ def host_commands(request, pk):
             host=host, command_type=command_type,
             params={'target_version': VERSION} if command_type == 'UPDATE_AGENT' else {},
         )
+        record_command_event(command, 'queued', command_event_message(command, 'queued'))
     return private(serialize(command), 201)
 
 
@@ -87,7 +89,7 @@ def command_result(request, command_id):
         return private({'error': 'Invalid result'}, 400)
     with transaction.atomic():
         command = AgentCommand.objects.select_for_update().filter(
-            pk=command_id, host=host, status='delivered',
+            pk=command_id, host=host, status__in=['delivered', 'updating'],
         ).first()
         if command is None:
             return private({'error': 'Command not found or already completed'}, 404)
@@ -101,6 +103,13 @@ def command_result(request, command_id):
         if status in ('succeeded', 'failed'):
             command.finished_at = timezone.now()
         command.save(update_fields=['status', 'result', 'error', 'finished_at'])
+        event_status = 'updating' if status == 'updating' else ('success' if status == 'succeeded' else 'error')
+        details = {'error': error} if error else {}
+        if command.command_type == 'UPDATE_AGENT' and result.get('agent_version'):
+            details['agent_version'] = result['agent_version']
+        record_command_event(
+            command, event_status, command_event_message(command, event_status), details,
+        )
         if command.batch_id:
             from .views import finish_update_batch
             finish_update_batch(command.batch)
@@ -109,14 +118,32 @@ def command_result(request, command_id):
 
 def serialize_batch(batch):
     now = timezone.now()
-    batch.commands.filter(
-        status='queued', created_at__lt=now - timedelta(minutes=15),
-    ).update(status='unavailable', error='Узел не получил команду за 15 минут.', finished_at=now)
-    batch.commands.filter(
-        status__in=['delivered', 'updating'], delivered_at__lt=now - timedelta(minutes=15),
-    ).update(status='failed', error='update_timeout', finished_at=now)
-    from .views import finish_update_batch
-    finish_update_batch(batch)
+    with transaction.atomic():
+        for command in batch.commands.select_for_update().select_related('host').filter(
+            status='queued', created_at__lt=now - timedelta(minutes=15),
+        ):
+            command.status = 'unavailable'
+            command.error = 'Узел не получил команду за 15 минут.'
+            command.finished_at = now
+            command.save(update_fields=['status', 'error', 'finished_at'])
+            record_command_event(
+                command, 'warning', command_event_message(command, 'warning'),
+                {'reason': command.error},
+            )
+        for command in batch.commands.select_for_update().select_related('host').filter(
+            status__in=['delivered', 'updating'],
+            delivered_at__lt=now - timedelta(minutes=15),
+        ):
+            command.status = 'failed'
+            command.error = 'update_timeout'
+            command.finished_at = now
+            command.save(update_fields=['status', 'error', 'finished_at'])
+            record_command_event(
+                command, 'error', command_event_message(command, 'error'),
+                {'error': command.error},
+            )
+        from .views import finish_update_batch
+        finish_update_batch(batch)
     rows = []
     for command in batch.commands.select_related('host').order_by('host__name'):
         rows.append({
@@ -168,10 +195,15 @@ def agent_updates(request):
                     status, error = 'busy', 'У узла уже выполняется другая команда.'
                 else:
                     status, error = 'queued', ''
-                AgentCommand.objects.create(
+                command = AgentCommand.objects.create(
                     host=host, batch=batch, command_type='UPDATE_AGENT',
                     params={'target_version': target_version}, status=status, error=error,
                     finished_at=now if status not in ('queued',) else None,
+                )
+                event_status = 'queued' if status == 'queued' else ('success' if status == 'current' else 'warning')
+                record_command_event(
+                    command, event_status, command_event_message(command, event_status),
+                    {'reason': error} if error else {},
                 )
             from .views import finish_update_batch
             finish_update_batch(batch)
@@ -186,3 +218,36 @@ def agent_updates(request):
 def agent_update_detail(request, batch_id):
     batch = get_object_or_404(AgentUpdateBatch, pk=batch_id)
     return private(serialize_batch(batch))
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAdminUser])
+def logs(request):
+    rows = LogEvent.objects.select_related('host').all()
+    host = request.query_params.get('host')
+    status = request.query_params.get('status')
+    event_type = request.query_params.get('type')
+    if host and host.isdigit():
+        rows = rows.filter(host_id=int(host))
+    if status in {'info', 'running', 'success', 'warning', 'error'}:
+        rows = rows.filter(status=status)
+    if event_type and len(event_type) <= 32:
+        rows = rows.filter(event_type=event_type)
+    try:
+        page = max(1, int(request.query_params.get('page', '1')))
+    except (TypeError, ValueError):
+        page = 1
+    page_size = 50
+    total = rows.count()
+    events = rows[(page - 1) * page_size:page * page_size]
+    return private({
+        'results': [{
+            'id': event.pk, 'time': event.created_at, 'host_id': event.host_id,
+            'host': event.host.name if event.host else '', 'type': event.event_type,
+            'status': event.status, 'message': event.message, 'details': event.details,
+        } for event in events],
+        'total': total, 'page': page, 'page_size': page_size,
+        'pages': max(1, (total + page_size - 1) // page_size),
+        'hosts': [{'id': host.pk, 'name': host.name} for host in Host.objects.order_by('name')],
+    })

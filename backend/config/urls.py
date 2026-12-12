@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import include, path
 from monitor import views, token_views, auth_views, alert_views, command_views
-urlpatterns=[path("api/sites/",include("monitor.websites.urls")),path('admin/',admin.site.urls),path('api/hosts/',views.hosts),path('api/dockers/',views.dockers),path('api/hosts/<int:pk>/',views.detail),path('api/ingest/',views.ingest),path('api/hosts/<int:pk>/commands/',command_views.host_commands),path('api/agent/commands/<uuid:command_id>/result/',command_views.command_result),path('api/agent-updates/',command_views.agent_updates),path('api/agent-updates/<uuid:batch_id>/',command_views.agent_update_detail),
+urlpatterns=[path("api/sites/",include("monitor.websites.urls")),path('admin/',admin.site.urls),path('api/hosts/',views.hosts),path('api/dockers/',views.dockers),path('api/hosts/<int:pk>/',views.detail),path('api/ingest/',views.ingest),path('api/hosts/<int:pk>/commands/',command_views.host_commands),path('api/agent/commands/<uuid:command_id>/result/',command_views.command_result),path('api/agent-updates/',command_views.agent_updates),path('api/agent-updates/<uuid:batch_id>/',command_views.agent_update_detail),path('api/logs/',command_views.logs),
     path('api/hosts/<int:pk>/history/',views.host_history),
     path('api/hosts/<int:pk>/availability/',views.availability),
     path('api/auth/session/',auth_views.session),

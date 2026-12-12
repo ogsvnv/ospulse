@@ -29,6 +29,7 @@
   const links = [
     ["/", "Серверы", "servers"],
     ["/dockers/", "Dockers", "docker"],
+    ["/logs/", "Logs", "logs"],
     ["/sites/", "Сайты", "sites"],
     ["/alerts/", "Проблемы и уведомления", "alerts"],
     ["/api-tokens/", "API Token", "key"],
