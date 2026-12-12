@@ -14,7 +14,7 @@ class UpgradeTests(unittest.TestCase):
     def test_update_helper_treats_release_tag_as_version_authority(self):
         source = (ROOT / "agent" / "ospulse-agent-update.sh").read_text()
         self.assertIn('git clone --quiet --depth 1 --branch "v$version"', source)
-        self.assertIn('git describe --tags --exact-match HEAD', source)
+        self.assertIn('git -C "$tmp/src" describe --tags --exact-match HEAD', source)
         self.assertIn("server release cadence rather than the agent release cadence", source)
         self.assertNotIn("Requested version does not match the source revision", source)
 
