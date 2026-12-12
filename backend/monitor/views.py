@@ -9,6 +9,7 @@ from rest_framework.decorators import api_view,permission_classes,authentication
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from .models import AgentCommand, Host,Sample,AvailabilityEvent
+from .logs import command_event_message, record_command_event
 from .history import history, PERIODS
 from .availability import observe_ingest
 from .extended import extended
@@ -59,6 +60,10 @@ def update_command_progress(host, agent_version, now):
             command.result = {'agent_version': agent_version}
             command.finished_at = now
             command.save(update_fields=['status', 'result', 'finished_at'])
+            record_command_event(
+                command, 'success', command_event_message(command, 'success'),
+                {'agent_version': agent_version},
+            )
             if command.batch_id:
                 finish_update_batch(command.batch)
         elif command.delivered_at and command.delivered_at < now - timedelta(minutes=15):
@@ -66,6 +71,10 @@ def update_command_progress(host, agent_version, now):
             command.error = 'update_timeout'
             command.finished_at = now
             command.save(update_fields=['status', 'error', 'finished_at'])
+            record_command_event(
+                command, 'error', command_event_message(command, 'error'),
+                {'error': command.error},
+            )
             if command.batch_id:
                 finish_update_batch(command.batch)
 
@@ -125,10 +134,19 @@ def ingest(request):
             host=locked, status='delivered', delivered_at__lt=now - timedelta(minutes=2),
             attempts__lt=3,
         ).update(status='queued', delivered_at=None)
-        AgentCommand.objects.filter(
+        expired_commands = AgentCommand.objects.select_for_update().filter(
             host=locked, status='delivered', delivered_at__lt=now - timedelta(minutes=2),
             attempts__gte=3,
-        ).update(status='failed', error='delivery_timeout', finished_at=now)
+        )
+        for command in expired_commands:
+            command.status = 'failed'
+            command.error = 'delivery_timeout'
+            command.finished_at = now
+            command.save(update_fields=['status', 'error', 'finished_at'])
+            record_command_event(
+                command, 'error', command_event_message(command, 'error'),
+                {'error': command.error},
+            )
         update_command_progress(locked, d.get('agent_version', locked.agent_version or ''), now)
         commands = list(AgentCommand.objects.select_for_update().filter(
             host=locked, status='queued', attempts__lt=3,

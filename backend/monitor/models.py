@@ -155,3 +155,29 @@ class AgentCommand(models.Model):
     class Meta:
         ordering = ['-created_at']
         indexes = [models.Index(fields=['host', 'status', '-created_at'], name='monitor_cmd_host_status_idx')]
+
+
+class LogEvent(models.Model):
+    STATUSES = [
+        ('info', 'Информация'), ('running', 'Выполняется'),
+        ('success', 'Успешно'), ('warning', 'Предупреждение'), ('error', 'Ошибка'),
+    ]
+    event_key = models.CharField(max_length=96, unique=True)
+    host = models.ForeignKey(
+        Host, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='log_events',
+    )
+    event_type = models.CharField(max_length=32, default='system', db_index=True)
+    status = models.CharField(max_length=12, choices=STATUSES, default='info', db_index=True)
+    message = models.CharField(max_length=512)
+    details = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        indexes = [
+            models.Index(
+                fields=['host', 'status', '-created_at'],
+                name='monitor_log_host_status_idx',
+            ),
+        ]
