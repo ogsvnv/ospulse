@@ -5,7 +5,7 @@ import {parseHistory,referenceParts} from '../src/lib/release-history.js';
 
 test('release history includes current CalVer and archived notes, not unreleased headings',()=>{
     const history=parseHistory(readFileSync(new URL('../../CHANGELOG.md',import.meta.url),'utf8'));
-    assert.equal(history[0].version,'26.12.11.3');
+    assert.equal(history[0].version,'26.12.12.1');
     assert.ok(history.some(x=>x.version==='До CalVer'));
     assert.equal(new Set(history.map(x=>x.version)).size,history.length);
 });
