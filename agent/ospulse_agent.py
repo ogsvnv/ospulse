@@ -18,7 +18,7 @@ import psutil
 import website_client
 from monitor_modules import ModuleMonitor
 
-VERSION = "26.12.11.3"
+VERSION = "26.12.12.1"
 _DEFAULT_VERSION = VERSION
 _CALVER_VERSION = re.compile(
     r"\d{2}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*"
