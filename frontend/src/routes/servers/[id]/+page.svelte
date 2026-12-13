@@ -87,7 +87,7 @@
     {#if canDelete}<button class="danger delete-host" onclick={deleteHost} disabled={deleting}>{deleting?'Удаление…':'Удалить узел'}</button>{/if}
     {#if deleteError}<p class="offline" role="alert">{deleteError}</p>{/if}
     <p class="muted">{statusLabel(host)} · {host.inventory?.distribution||host.metrics.os||'—'} · Uptime: {uptime(host.metrics.uptime)}</p>
-    <p class="muted">{agentVersionLabel(host.agent_version,host.online)} · Последняя связь: {host.last_seen?new Date(host.last_seen).toLocaleString('ru-RU'):'—'}</p>
+    <p class="muted">{agentVersionLabel(host.agent_version)} · Последняя связь: {host.last_seen?new Date(host.last_seen).toLocaleString('ru-RU'):'—'}</p>
     <nav aria-label="Разделы сервера">{#each tabs as t}<button onclick={()=>{tab=t;if(t==='Инструменты'&&canDelete)loadCommands()}} class:active={tab===t}>{t}</button>{/each}</nav>
     {#if tab==='Сайты'}
         {#key host.id}<SitesPanel host={host.id}/>{/key}

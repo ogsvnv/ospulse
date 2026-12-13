@@ -1,4 +1,4 @@
-export function agentVersionLabel(version, online) {
+export function agentVersionLabel(version) {
     if (typeof version !== 'string' || !version) return 'Агент: не определена';
-    return online ? 'Агент: v' + version : 'Агент: v' + version + ' (последняя известная)';
+    return 'Агент: v' + version;
 }

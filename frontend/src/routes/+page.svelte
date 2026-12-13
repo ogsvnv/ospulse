@@ -133,7 +133,7 @@
 
         <div class="host-system">
             <span>{h.inventory?.distribution||h.metrics.os||'ОС не определена'}</span>
-            <span class="agent-version">{agentVersionLabel(h.agent_version,h.online)}</span>
+            <span class="agent-version">{agentVersionLabel(h.agent_version)}</span>
         </div>
 
         <div class="metric-grid">
