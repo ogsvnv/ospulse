@@ -5,7 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from monitor_modules import configuration, docker_metrics, service_metrics, temperature_metrics, ssh_metrics, smart_metrics, update_metrics, ModuleMonitor
+from monitor_modules import configuration, docker_metrics, service_metrics, temperature_metrics, ssh_metrics, smart_metrics, update_metrics, power_metrics, ModuleMonitor
 import docker_snapshot
 import update_check
 
@@ -38,18 +38,18 @@ class ModuleTests(unittest.TestCase):
     def test_local_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'modules.json'
-            self.assertEqual(configuration(path),(False,[],False,False,False,False))
+            self.assertEqual(configuration(path),(False,[],False,False,False,False,False))
             path.write_text(json.dumps({'docker':True,'systemd':['nginx.service','nginx.service']}))
-            self.assertEqual(configuration(path),(True,['nginx.service'],False,False,False,False))
-            path.write_text(json.dumps({'docker':False,'systemd':[],'temperatures':True,'ssh':True,'smart':True,'updates':True}))
-            self.assertEqual(configuration(path),(False,[],True,True,True,True))
-            path.write_text(json.dumps({'docker':False,'systemd':[],'updates':True}))
-            self.assertEqual(configuration(path),(False,[],False,False,False,True))
+            self.assertEqual(configuration(path),(True,['nginx.service'],False,False,False,False,False))
+            path.write_text(json.dumps({'docker':False,'systemd':[],'temperatures':True,'ssh':True,'smart':True,'updates':True,'power':True}))
+            self.assertEqual(configuration(path),(False,[],True,True,True,True,True))
+            path.write_text(json.dumps({'docker':False,'systemd':[],'power':True}))
+            self.assertEqual(configuration(path),(False,[],False,False,False,False,True))
             for invalid in ('--help.service','ssh.service;id','../x.service','nginx'):
                 path.write_text(json.dumps({'systemd':[invalid]}))
                 with self.assertRaises(ValueError):
                     configuration(path)
-            for invalid in ({'temperatures':'yes'},{'temperatures':1},{'ssh':0},{'ssh':'true'},{'smart':1},{'smart':'yes'},{'updates':1},{'updates':'yes'},{'unknown':True}):
+            for invalid in ({'temperatures':'yes'},{'temperatures':1},{'ssh':0},{'ssh':'true'},{'smart':1},{'smart':'yes'},{'updates':1},{'updates':'yes'},{'power':1},{'power':'yes'},{'unknown':True}):
                 path.write_text(json.dumps(invalid))
                 with self.assertRaises(ValueError):
                     configuration(path)
@@ -190,8 +190,62 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(monitor.snapshot()['ssh']['status'],'pending')
         self.assertEqual(monitor.snapshot()['smart']['status'],'pending')
         self.assertEqual(monitor.snapshot()['updates']['status'],'pending')
-        self.assertEqual(sorted(monitor.snapshot()),['docker','smart','ssh','systemd','temperatures','updates'])
+        self.assertEqual(monitor.snapshot()['power']['status'],'pending')
+        self.assertEqual(sorted(monitor.snapshot()),['docker','power','smart','ssh','systemd','temperatures','updates'])
         monitor.close()
+
+    def power_tree(self, tmp):
+        base = Path(tmp)/'power_supply'
+        battery = base/'BAT0'
+        battery.mkdir(parents=True)
+        (battery/'type').write_text('Battery\n')
+        (battery/'status').write_text('Discharging\n')
+        (battery/'capacity').write_text('42\n')
+        mains = base/'ADP1'
+        mains.mkdir()
+        (mains/'type').write_text('Mains\n')
+        (mains/'online').write_text('0\n')
+        return base
+
+    def test_power_metrics_reads_sysfs_without_shell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self.power_tree(tmp)
+            self.assertEqual(power_metrics(False, base)['status'], 'disabled')
+            value = power_metrics(True, base)
+            self.assertEqual(value['status'], 'ok')
+            self.assertEqual(value['rows'], [
+                {'name': 'ADP1', 'type': 'Mains', 'status': '', 'online': False},
+                {'name': 'BAT0', 'type': 'Battery', 'status': 'Discharging', 'percent': 42},
+            ])
+
+    def test_power_metrics_missing_is_unavailable_not_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            value = power_metrics(True, Path(tmp)/'power_supply')
+            self.assertEqual(value['status'], 'unavailable')
+            self.assertEqual(value['reason'], 'no_power_supply')
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)/'power_supply'
+            base.mkdir()
+            self.assertEqual(power_metrics(True, base)['reason'], 'no_power_supply')
+
+    def test_power_metrics_bounds_and_faulty_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)/'power_supply'
+            for index in range(10):
+                device = base/f'SUP{index}'
+                device.mkdir(parents=True)
+                (device/'type').write_text('USB\n')
+            self.assertEqual(len(power_metrics(True, base)['rows']), 8)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)/'power_supply'
+            device = base/'BAT0'
+            device.mkdir(parents=True)
+            (device/'type').write_text('Battery\n')
+            (device/'status').write_text('Unknown\n')
+            (device/'capacity').write_text('150\n')  # impossible value: no percent key
+            (device/'online').write_text('maybe\n')  # not a flag: no online key
+            row = power_metrics(True, base)['rows'][0]
+            self.assertEqual(row, {'name': 'BAT0', 'type': 'Battery', 'status': 'Unknown'})
 
     def test_update_metrics_states(self):
         self.assertEqual(update_metrics(False)['status'],'disabled')

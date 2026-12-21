@@ -102,6 +102,8 @@ def clean_modules(value):
         'smart': ({'name':string,'model':string,'reallocated':number,'pending':number,
                    'wear':lambda v:number(v,100),'critical':lambda v:type(v) is bool},16),
         'updates': ({'name':string,'count':lambda v:number(v,10**6)},1),
+        'power': ({'name':string,'type':string,'status':string,
+                   'percent':lambda v:number(v,100),'online':lambda v:type(v) is bool},8),
     }
     modules={}
     for key,(schema,limit) in schemas.items():

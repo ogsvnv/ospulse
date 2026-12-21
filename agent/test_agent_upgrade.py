@@ -91,7 +91,7 @@ repo=unused
             path = Path(directory) / "modules.json"
             with patch("module_admin.os.chown"):
                 write_config(path, ["nginx.service"], 1000)
-            self.assertEqual(json.loads(path.read_text()), {"docker": True, "systemd": ["nginx.service"], "temperatures": True, "ssh": True, "smart": True, "updates": True})
+            self.assertEqual(json.loads(path.read_text()), {"docker": True, "systemd": ["nginx.service"], "temperatures": True, "ssh": True, "smart": True, "updates": True, "power": True})
             self.assertEqual(path.stat().st_mode & 0o777, 0o640)
             self.assertEqual(list(path.parent.iterdir()), [path])
 
@@ -102,7 +102,7 @@ repo=unused
     @patch("module_admin.write_config")
     @patch("module_admin.grp.getgrnam")
     @patch("module_admin.discover_services", return_value=["ssh.service"])
-    @patch("module_admin.configuration", return_value=(False, ["custom.service"], False, False, False, False))
+    @patch("module_admin.configuration", return_value=(False, ["custom.service"], False, False, False, False, False))
     def test_enable_without_docker(self, config, discover, group, write, access, run, policy, which):
         enable_all()
         self.assertEqual(write.call_args.args[1], ["custom.service", "ssh.service"])
@@ -116,7 +116,7 @@ repo=unused
     @patch("module_admin.write_config")
     @patch("module_admin.grp.getgrnam")
     @patch("module_admin.discover_services", return_value=["docker.service"])
-    @patch("module_admin.configuration", return_value=(False, [], False, False, False, False))
+    @patch("module_admin.configuration", return_value=(False, [], False, False, False, False, False))
     def test_enable_docker_timer_only(self, config, discover, group, write, access, run, policy, which):
         enable_all()
         self.assertEqual(run.call_args_list[0].args[0], ["/usr/bin/systemctl", "enable", "--now", "ospulse-docker-snapshot.timer"])

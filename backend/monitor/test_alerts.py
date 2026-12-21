@@ -131,6 +131,31 @@ class AlertsTests(TestCase):
         self.sample(180,modules={'updates':{'status':'unavailable','collected_at':int((self.now+timedelta(seconds=180)).timestamp()),'reason':'check_failed','rows':[]}})
         self.assertEqual(list(Problem.objects.filter(rule='os_updates_available',state__in=['pending','active']).values_list('target','state')), [('updates','active')])
 
+    def test_power_rule_lifecycle(self):
+        self.cfg.rules={'battery_low':{'enabled':True,'duration':0,'targets':['BAT0']},
+                        'power_lost':{'enabled':True,'duration':0,'targets':['BAT0']}}
+        self.cfg.save()
+        discharging={'power':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[
+            {'name':'BAT0','type':'Battery','status':'Discharging','percent':15},
+            {'name':'ADP1','type':'Mains','status':'','online':False}]}}
+        self.sample(0,modules=discharging)
+        self.assertEqual(list(Problem.objects.filter(rule='battery_low').values_list('target','state')), [('BAT0','active')])
+        self.assertEqual(list(Problem.objects.filter(rule='power_lost').values_list('target','state')), [('BAT0','active')])
+        # Charging on AC with a healthy charge resolves both problems.
+        charging={'power':{'status':'ok','collected_at':int((self.now+timedelta(seconds=60)).timestamp()),'rows':[
+            {'name':'BAT0','type':'Battery','status':'Charging','percent':80},
+            {'name':'ADP1','type':'Mains','status':'','online':True}]}}
+        self.sample(60,modules=charging)
+        self.assertEqual(list(Problem.objects.filter(rule='battery_low').values_list('target','state')), [('BAT0','resolved')])
+        self.assertEqual(list(Problem.objects.filter(rule='power_lost').values_list('target','state')), [('BAT0','resolved')])
+        # A re-trigger, then an unknown status: missing data never invents a zero and never resolves.
+        self.sample(120,modules=discharging)
+        self.sample(180,modules={'power':{'status':'ok','collected_at':int((self.now+timedelta(seconds=180)).timestamp()),'rows':[
+            {'name':'BAT0','type':'Battery','status':'Unknown'},
+            {'name':'ADP1','type':'Mains','status':'','online':True}]}})
+        self.assertEqual(list(Problem.objects.filter(rule='battery_low',state__in=['pending','active']).values_list('target','state')), [('BAT0','active')])
+        self.assertEqual(list(Problem.objects.filter(rule='power_lost',state__in=['pending','active']).values_list('target','state')), [('BAT0','active')])
+
     def test_all_current_rule_observations(self):
         self.host.inventory={'logical_cores':4}
         self.host.latest.update(disks=[{'mount':'/data','percent':95,'free':2**30}],interfaces=[
@@ -143,7 +168,10 @@ class AlertsTests(TestCase):
                      'smart':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[
                          {'name':'sda','model':'','reallocated':3,'pending':1,'wear':8,'critical':False},
                          {'name':'nvme0n1','model':'','reallocated':None,'pending':None,'wear':None,'critical':True}]},
-                     'updates':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'updates','count':7}]}})
+                     'updates':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'updates','count':7}]},
+                     'power':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[
+                         {'name':'BAT0','type':'Battery','status':'Discharging','percent':15},
+                         {'name':'ADP1','type':'Mains','status':'','online':False}]}})
         rows=list(observations(self.host,self.now))
         self.assertEqual({row[0] for row in rows},{key for key in SPECS if not key.startswith('website_')})
         self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
@@ -151,6 +179,8 @@ class AlertsTests(TestCase):
         self.assertIn(('ssh_failed_logins','ssh',75,self.now),rows)
         self.assertIn(('interface_errors','iface:eth0',3,self.now),rows)
         self.assertIn(('os_updates_available','updates',7,self.now),rows)
+        self.assertIn(('battery_low','BAT0',15,self.now),rows)
+        self.assertIn(('power_lost','BAT0',1,self.now),rows)
         self.assertIn(('disk_reallocated','sda',3,self.now),rows)
         self.assertIn(('disk_pending','sda',1,self.now),rows)
         self.assertIn(('disk_wear_low','sda',8,self.now),rows)
