@@ -40,7 +40,7 @@ OSPulse — мониторинг узлов и сайтов: центральн�
 
 - Для backend установить зависимости из `backend/requirements.txt` и `agent/requirements.txt`, затем запустить `python backend/manage.py test monitor`. При изменениях моделей проверить миграции на PostgreSQL по заданию `postgres` в [CI](.github/workflows/ci.yml).
 - Для агента запустить `python -m unittest discover -s agent -v`. Тесты интерактивного меню используют whiptail и pexpect. Изменённые shell-скрипты проверить через `bash -n`.
-- Для frontend выполнить `npm install`, `npm test` и `npm run build` из `frontend/`. При изменениях интерфейса проверить затронутые сценарии на desktop и mobile. Сценарий сайта в браузере запускается в CI через `scripts/test-website-ui.py`.
+- Для frontend выполнить `npm ci` (lockfile закоммичен; `npm install` допустим только при осознанном обновлении зависимостей), `npm test` и `npm run build` из `frontend/`. При изменениях интерфейса проверить затронутые сценарии на desktop и mobile. Сценарий сайта в браузере запускается в CI через `scripts/test-website-ui.py`.
 - Для deploy/CalVer запустить `python scripts/test-calcver.py` и `python scripts/test-deploy-branch.py`; при изменениях `check-version.py` — также `python scripts/test-check-version.py`; при изменениях updater — также `python scripts/test-agent-updater-repair.py`; тесты используют изолированный Git remote и mock Docker/SSH.
 - Для правок документации сверить команды и ссылки с репозиторием, выполнить `git diff --check`. При изменениях README или CHANGELOG также выполнить `python scripts/check-version.py`.
 
