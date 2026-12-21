@@ -9,6 +9,20 @@
   import { preferences, change, requestOverviewFullscreen, cancelOverviewFullscreen } from "$lib/interface.js";
   let seconds = 5, admin = false, loading = true, error = "", starting = false;
   let themeBusy = false;
+  let pg = null, pgError = "", pgLoaded = false;
+  function formatGiB(bytes) {
+    if (typeof bytes !== "number") return "—";
+    const gib = bytes / 2**30;
+    return (gib >= 100 ? Math.round(gib) : gib.toFixed(2).replace(".", ",")) + " ГБ";
+  }
+  async function loadPostgresStats() {
+    try {
+      const r = await fetch("/api/postgres-stats/", { credentials: "same-origin", cache: "no-store" });
+      if (!r.ok) throw Error("Не удалось получить статистику PostgreSQL");
+      pg = await r.json();
+    } catch (e) { pgError = e.message; }
+    finally { pgLoaded = true; }
+  }
   async function setTheme(value) {
     themeBusy = true;
     try { await change("theme", value); error = ""; }
@@ -21,6 +35,7 @@
       admin = (await getSession()).can_manage_tokens;
     } catch (e) { error = e.message; }
     finally { loading = false; }
+    if (admin) loadPostgresStats();
     await tick();
     const anchors = ["general", "site-interface", "site-monitoring", "publication", "alert-rules", "telegram"];
     const hash = location.hash.slice(1);
@@ -82,6 +97,24 @@
     <p><a href="/alerts/">Открыть проблемы →</a></p>
     {#if admin}<p><a href="/alerts/?tab=history">История доставки →</a></p>{/if}
   </section>
+  <section class="card setting" id="server">
+    <h2>Сервер мониторинга</h2>
+    {#if !admin}<p class="muted description">Доступно после входа администратора.</p>
+    {:else if pgError}<p role="alert">{pgError}</p>
+    {:else if !pgLoaded}<p role="status">Загрузка статистики PostgreSQL…</p>
+    {:else if pg.status !== "ok"}
+      <p class="muted description">Статистика базы мониторинга недоступна{pg.reason === "not_postgresql" ? ": backend работает не на PostgreSQL" : ""}.</p>
+    {:else}
+      <p>База: <strong>{pg.database}</strong></p>
+      <p>Размер: <strong>{formatGiB(pg.size_bytes)}</strong></p>
+      {#if pg.tables.length}
+        <details>
+          <summary>Крупнейшие таблицы</summary>
+          <ul class="pg-tables">{#each pg.tables as t}<li><span>{t.name}</span><span>{formatGiB(t.size_bytes)}</span></li>{/each}</ul>
+        </details>
+      {/if}
+    {/if}
+  </section>
 </div>
 
 <style>
@@ -93,6 +126,9 @@
   .settings-grid :global(.wide-setting){grid-column:1/-1}
   .row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;flex-wrap:wrap}
   .description,.hint{font-size:13px;line-height:1.45}
+  .pg-tables{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font-size:13px}
+  .pg-tables li{display:flex;justify-content:space-between;gap:8px}
+  .pg-tables li span:first-child{overflow-wrap:anywhere;color:var(--muted)}
   .hint{display:block;margin-top:8px}
   .setting a{color:var(--accent);text-decoration:underline}
   @media(min-width:1450px){.settings-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

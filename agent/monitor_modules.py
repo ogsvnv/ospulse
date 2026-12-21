@@ -113,6 +113,11 @@ def docker_metrics(enabled, path=DOCKER_SNAPSHOT):
                     for key in ('id', 'name', 'image', 'state', 'health', 'started_at')}
             restarts = row.get('restarts')
             item['restarts'] = restarts if type(restarts) is int and 0 <= restarts <= 10**15 else None
+            for key, bound in (('cpu_percent', 10**6), ('mem_usage_bytes', 2**50),
+                               ('mem_limit_bytes', 2**50), ('mem_percent', 100)):
+                value = row.get(key)
+                if type(value) in (int, float) and 0 <= value <= bound:
+                    item[key] = value
             clean.append(item)
         return {'status': 'ok', 'rows': clean, 'reason': '', 'collected_at': data['collected_at']}
     except FileNotFoundError:

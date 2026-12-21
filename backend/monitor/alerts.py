@@ -3,7 +3,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 from .models import Host, Problem, AlertSettings, Notification
-from .alert_rules import SPECS, SEVERITIES, effective_rules, observations, classify
+from .alert_rules import SPECS, SEVERITIES, SERVER_RULES, defaults, effective_rules, observations, classify
+from .postgres_stats import collect as postgres_collect
 
 
 def settings_row():
@@ -36,7 +37,8 @@ def enqueue(problem, kind, settings, now):
     title = '🔴 OSPulse — ПРОБЛЕМА' if kind=='opened' else '🟢 OSPulse — ВОССТАНОВЛЕНИЕ'
     if kind.startswith('update'):
         title = 'OSPulse — обновление общего инцидента'
-    lines = [title, '', 'Сервер: '+(problem.host.name if problem.host_id else 'без привязки'), 'Проблема: '+problem.title,
+    server = problem.host.name if problem.host_id else ('сервер мониторинга' if problem.host is None and problem.rule in SERVER_RULES else 'без привязки')
+    lines = [title, '', 'Сервер: '+server, 'Проблема: '+problem.title,
              'Важность: '+problem.severity]
     if problem.target: lines.append('Объект: '+problem.target)
     if problem.rule.startswith('website_'):
@@ -51,7 +53,7 @@ def enqueue(problem, kind, settings, now):
         seconds=max(0,int((now-problem.opened_at).total_seconds()))
         lines.append(f'Длительность: {seconds//3600} ч. {seconds%3600//60} мин. {seconds%60} сек.')
     lines.append('Время (UTC): '+now.strftime('%d.%m.%Y %H:%M:%S'))
-    link=settings.public_url.rstrip('/')+f'/servers/{problem.host_id}/' if settings.public_url else ''
+    link=settings.public_url.rstrip('/')+f'/servers/{problem.host_id}/' if settings.public_url and problem.host_id else ''
     if settings.public_url and problem.rule.startswith('website_'):
         link=settings.public_url.rstrip('/')+'/sites/?log=1&cycle='+str(problem.evidence.get('cycle',''))
     for recipient in settings.recipients:
@@ -131,6 +133,61 @@ def evaluate(host, settings, now):
         # Missing measurements never close active problems.
 
 
+def evaluate_server(settings, now):
+    """Server-level rules (monitoring database size). Missing data never closes a problem."""
+    rules = {key:{**rule,**settings.rules.get(key,{})} for key,rule in defaults().items()}
+    rule_id = 'postgres_database_large'
+    rule = rules[rule_id]
+    live = Problem.objects.filter(host__isnull=True, rule=rule_id, state__in=['pending','active']).order_by('pk').first()
+    if not rule['enabled']:
+        if live:
+            if live.state == 'pending':
+                live.delete()
+            else:
+                live.state = 'cancelled'
+                live.resolved_at = now
+                live.save(update_fields=['state','resolved_at'])
+        return
+    stats = postgres_collect()
+    if stats['status'] != 'ok':
+        return
+    value = stats['size_bytes'] / 2**30
+    key = key_for(rule_id, stats['database'])
+    status = classify(rule_id, rule, value)
+    if status is None:
+        return
+    if not live:
+        if status != 'bad':
+            return
+        live = Problem.objects.create(host=None, key=key, rule=rule_id, target=stats['database'],
+            title=SPECS[rule_id][0], severity=rule['severity'], since=now, last_observed=now,
+            value=value, threshold=rule['threshold'])
+    elif live.key != key:
+        live.target = stats['database']
+        live.key = key
+    if live.state == 'pending':
+        if status != 'bad':
+            live.delete()
+            return
+        if (now-live.since).total_seconds() >= rule['duration']:
+            live.state = 'active'
+            live.opened_at = now
+            live.severity = rule['severity']
+            live.save()
+            enqueue(live,'opened',settings,now)
+            return
+    elif status == 'good':
+        live.state = 'resolved'
+        live.resolved_at = now
+        live.threshold = rule['recovery']
+        live.save()
+        enqueue(live,'resolved',settings,now)
+        return
+    live.value = value
+    live.last_observed = now
+    live.save(update_fields=['value','last_observed'])
+
+
 def scan_problems(now=None):
     now=now or timezone.now()
     settings_row()
@@ -139,3 +196,6 @@ def scan_problems(now=None):
             settings=AlertSettings.objects.select_for_update().get(pk=1)
             host=Host.objects.select_for_update().filter(pk=pk).first()
             if host: evaluate(host,settings,now)
+    with transaction.atomic():
+        settings=AlertSettings.objects.select_for_update().get(pk=1)
+        evaluate_server(settings,now)

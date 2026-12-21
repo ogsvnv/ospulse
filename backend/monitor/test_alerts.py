@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 from .models import Host, Problem, Notification, AlertSettings
 from .alerts import scan_problems
-from .alert_rules import SPECS, defaults, validate_rules, observations, classify
+from .alert_rules import SPECS, SERVER_RULES, defaults, validate_rules, observations, classify
 from .telegram_delivery import encrypt, decrypt, deliver_once, claim, validate_proxy
 
 
@@ -156,12 +156,59 @@ class AlertsTests(TestCase):
         self.assertEqual(list(Problem.objects.filter(rule='battery_low',state__in=['pending','active']).values_list('target','state')), [('BAT0','active')])
         self.assertEqual(list(Problem.objects.filter(rule='power_lost',state__in=['pending','active']).values_list('target','state')), [('BAT0','active')])
 
+    def test_docker_container_memory_rule_lifecycle(self):
+        self.cfg.rules={'docker_container_memory_high':{'enabled':True,'duration':0}}
+        self.cfg.save()
+        rows=[{'name':'web','state':'running','health':'healthy','restarts':0,'mem_percent':95},
+              {'name':'api','state':'running','health':'healthy','restarts':0,'mem_percent':50}]
+        self.sample(0,modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':rows}})
+        self.assertEqual(list(Problem.objects.filter(rule='docker_container_memory_high').values_list('target','state')), [('web','active')])
+        rows[0]['mem_percent']=70
+        self.sample(60,modules={'docker':{'status':'ok','collected_at':int((self.now+timedelta(seconds=60)).timestamp()),'rows':rows}})
+        self.assertEqual(Problem.objects.get(rule='docker_container_memory_high').state,'resolved')
+        # Containers without stats produce no observation and no false recovery.
+        rows=[{'name':'web','state':'running','health':'healthy','restarts':0}]
+        self.sample(120,modules={'docker':{'status':'ok','collected_at':int((self.now+timedelta(seconds=120)).timestamp()),'rows':rows}})
+        self.assertEqual(Problem.objects.filter(rule='docker_container_memory_high',state__in=['pending','active']).count(),0)
+
+    def test_postgres_database_rule_lifecycle(self):
+        from .alerts import evaluate_server
+        self.assertIn('postgres_database_large',SERVER_RULES)
+        self.cfg.rules={'postgres_database_large':{'enabled':True,'duration':0}}
+        self.cfg.save()
+        big={'status':'ok','reason':'','database':'ospulse','size_bytes':55*2**30,'tables':[]}
+        small={'status':'ok','reason':'','database':'ospulse','size_bytes':35*2**30,'tables':[]}
+        down={'status':'unavailable','reason':'query_failed','database':'','size_bytes':None,'tables':[]}
+        with patch('monitor.alerts.postgres_collect',return_value=big):
+            evaluate_server(self.cfg,self.now)
+        problem=Problem.objects.get(rule='postgres_database_large')
+        self.assertEqual((problem.host_id,problem.target,problem.state,problem.value),(None,'ospulse','active',55.0))
+        self.assertTrue(Notification.objects.filter(problem=problem,kind='opened').exists())
+        # Missing data never closes a problem.
+        with patch('monitor.alerts.postgres_collect',return_value=down):
+            evaluate_server(self.cfg,self.now+timedelta(seconds=60))
+        self.assertEqual(Problem.objects.get(rule='postgres_database_large').state,'active')
+        # Recovery below the threshold resolves it.
+        with patch('monitor.alerts.postgres_collect',return_value=small):
+            evaluate_server(self.cfg,self.now+timedelta(seconds=120))
+        problem=Problem.objects.get(rule='postgres_database_large')
+        self.assertEqual((problem.state,problem.threshold),('resolved',40))
+        # A disabled rule cancels a live problem without a false recovery.
+        with patch('monitor.alerts.postgres_collect',return_value=big):
+            evaluate_server(self.cfg,self.now+timedelta(seconds=180))
+        self.assertEqual(Problem.objects.filter(rule='postgres_database_large',state='active').count(),1)
+        self.cfg.rules={'postgres_database_large':{'enabled':False,'duration':0}}
+        self.cfg.save()
+        evaluate_server(self.cfg,self.now+timedelta(seconds=240))
+        self.assertEqual(Problem.objects.filter(rule='postgres_database_large',state__in=['pending','active']).count(),0)
+        self.assertEqual(list(Problem.objects.filter(rule='postgres_database_large',state='cancelled').values_list('target','state')), [('ospulse','cancelled')])
+
     def test_all_current_rule_observations(self):
         self.host.inventory={'logical_cores':4}
         self.host.latest.update(disks=[{'mount':'/data','percent':95,'free':2**30}],interfaces=[
             {'name':'eth0','up':False,'rx':12500000,'tx':10,'errors_in':101,'errors_out':102}],
             devices={'disk:sda':{'r':2,'w':1,'rb':4096,'wb':2048},'iface:eth0':{'rx':1024,'tx':512,'err':3}},
-            modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6}]},
+            modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6,'mem_percent':95}]},
                      'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]},
                      'temperatures':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'coretemp/Package Id 0','temp':85}]},
                      'ssh':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'ssh','failed':75}]},
@@ -173,7 +220,7 @@ class AlertsTests(TestCase):
                          {'name':'BAT0','type':'Battery','status':'Discharging','percent':15},
                          {'name':'ADP1','type':'Mains','status':'','online':False}]}})
         rows=list(observations(self.host,self.now))
-        self.assertEqual({row[0] for row in rows},{key for key in SPECS if not key.startswith('website_')})
+        self.assertEqual({row[0] for row in rows},{key for key in SPECS if not key.startswith('website_') and key not in SERVER_RULES})
         self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
         self.assertIn(('temperature_high','coretemp/Package Id 0',85,self.now),rows)
         self.assertIn(('ssh_failed_logins','ssh',75,self.now),rows)
@@ -181,6 +228,7 @@ class AlertsTests(TestCase):
         self.assertIn(('os_updates_available','updates',7,self.now),rows)
         self.assertIn(('battery_low','BAT0',15,self.now),rows)
         self.assertIn(('power_lost','BAT0',1,self.now),rows)
+        self.assertIn(('docker_container_memory_high','web',95,self.now),rows)
         self.assertIn(('disk_reallocated','sda',3,self.now),rows)
         self.assertIn(('disk_pending','sda',1,self.now),rows)
         self.assertIn(('disk_wear_low','sda',8,self.now),rows)

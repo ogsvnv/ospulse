@@ -102,6 +102,22 @@ class ModulesTests(TestCase):
         rows=[{'name':f'SUP{i}','type':'USB','status':''} for i in range(9)]
         self.assertEqual(self.ingest(modules={'power':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
 
+    def test_docker_stats_fields_are_cleaned_and_bounded(self):
+        payload={'docker':{'status':'ok','collected_at':1790000000,'rows':[
+            {'name':'web','state':'running','restarts':0,'cpu_percent':12.5,'mem_usage_bytes':2**20,
+             'mem_limit_bytes':2**30,'mem_percent':42.5,'secret':'never'}]}}
+        self.assertEqual(self.ingest(modules=payload).status_code,200)
+        data=self.client.get(f'/api/hosts/{self.host.pk}/').json()['metrics']['modules']['docker']
+        self.assertEqual(data['rows'][0]['cpu_percent'],12.5)
+        self.assertEqual(data['rows'][0]['mem_usage_bytes'],2**20)
+        self.assertEqual(data['rows'][0]['mem_percent'],42.5)
+        self.assertNotIn('secret',data['rows'][0])
+        for invalid in ({'name':'web','cpu_percent':-1},{'name':'web','cpu_percent':10**6+1},
+                        {'name':'web','mem_percent':101},{'name':'web','mem_usage_bytes':'x'},
+                        {'name':'web','mem_limit_bytes':2**50+1}):
+            value={'docker':{'status':'ok','collected_at':1790000000,'rows':[invalid]}}
+            self.assertEqual(self.ingest(modules=value).status_code,400)
+
     def test_dockers_endpoint_returns_latest_inventory_by_host(self):
         payload = {'docker': {'status': 'ok', 'collected_at': 1790000000,
                               'rows': [{'id': 'abc123', 'name': 'web',

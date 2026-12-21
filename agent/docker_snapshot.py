@@ -3,7 +3,9 @@
 import grp
 import json
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -12,11 +14,74 @@ DIRECTORY = Path('/run/ospulse-docker')
 DOCKER = ['/usr/bin/docker', '--host', 'unix:///var/run/docker.sock']
 MAX = 256
 FORMAT = '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}},"started_at":{{json .State.StartedAt}},"restarts":{{json .RestartCount}}}'
+STATS_FORMAT = '{"name":{{json .Name}},"cpu":{{json .CPUPerc}},"mem":{{json .MemUsage}},"memp":{{json .MemPerc}}}'
+SIZE = re.compile(r'([0-9]+(?:\.[0-9]+)?)([KMGTPE]?)(i?)B', re.IGNORECASE)
+PERCENT = re.compile(r'([0-9]+(?:\.[0-9]+)?)%')
+MAX_BYTES = 2**50
 
 
 def command(args):
     return subprocess.run(DOCKER + args, check=True, capture_output=True, text=True,
                           timeout=8, env={'PATH': '/usr/bin:/bin', 'HOME': '/root'}).stdout
+
+
+def parse_size(value):
+    """Docker human size (e.g. '12.5MiB') to bytes; binary 'iB' units are 1024-based."""
+    match = SIZE.fullmatch(value.strip()) if isinstance(value, str) else None
+    if not match:
+        return None
+    number, prefix, binary = match.groups()
+    scale = 1 if not prefix else (1024 if binary else 1000) ** ('KMGTPE'.index(prefix.upper()) + 1)
+    result = float(number) * scale
+    return int(result) if 0 <= result <= MAX_BYTES else None
+
+
+def parse_percent(value, maximum):
+    match = PERCENT.fullmatch(value.strip()) if isinstance(value, str) else None
+    if not match:
+        return None
+    result = float(match.group(1))
+    return result if 0 <= result <= maximum else None
+
+
+def collect_stats(ids):
+    """Resource stats for running containers; empty dict on any failure (inventory stays usable)."""
+    if not ids:
+        return {}
+    try:
+        output = command(['stats', '--no-stream', '--format', STATS_FORMAT, '--', *ids])
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as error:
+        # Degrade silently for the operator; the journal of the root service is the node log.
+        print(f'ospulse-docker: stats unavailable: {error}', file=sys.stderr)
+        return {}
+    stats = {}
+    for line in output.splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(item, dict) or set(item) != {'name', 'cpu', 'mem', 'memp'}:
+            continue
+        name = (item.get('name') or '').lstrip('/')[:128]
+        if not name:
+            continue
+        row = {}
+        cpu = parse_percent(item.get('cpu'), 10**6)
+        if cpu is not None:
+            row['cpu_percent'] = cpu
+        mem_percent = parse_percent(item.get('memp'), 100)
+        if mem_percent is not None:
+            row['mem_percent'] = mem_percent
+        usage, _, limit = (item.get('mem') or '').partition('/')
+        used = parse_size(usage)
+        if used is not None:
+            row['mem_usage_bytes'] = used
+        total = parse_size(limit)
+        if total is not None:
+            row['mem_limit_bytes'] = total
+        if row:
+            stats[name] = row
+    return stats
 
 
 def collect():
@@ -37,6 +102,9 @@ def collect():
                 raise ValueError('Invalid field')
             item[key] = (value or '').lstrip('/')[:256 if key == 'image' else 128]
         rows.append(item)
+    stats = collect_stats([row['id'] for row in rows if row['state'] == 'running'])
+    for row in rows:
+        row.update(stats.get(row['name'], {}))
     return rows
 
 

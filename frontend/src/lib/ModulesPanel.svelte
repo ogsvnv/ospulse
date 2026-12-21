@@ -35,6 +35,8 @@
                             <span class={row.state==='running'?'online':row.state==='exited'||row.state==='dead'?'offline':'muted'}>{label(row.state)}</span>
                             <span>Health: {label(row.health)}</span>
                             <span>Uptime: {containerUptime(row.started_at,row.state,module.collected_at)}</span>
+                            {#if typeof row.cpu_percent==='number'}<span>CPU: {row.cpu_percent.toFixed(1)} %</span>{/if}
+                            {#if typeof row.mem_percent==='number'}<span class={row.mem_percent>=90?'offline':''}>Память: {row.mem_percent.toFixed(1)} %</span>{/if}
                         {:else if name==='temperatures'}
                             <span class={tempClass(row.temp)}>{typeof row.temp==='number'?row.temp+' °C':'—'}</span>
                         {:else if name==='ssh'}
