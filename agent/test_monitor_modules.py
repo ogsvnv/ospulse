@@ -5,8 +5,9 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from monitor_modules import configuration, docker_metrics, service_metrics, temperature_metrics, ssh_metrics, smart_metrics, ModuleMonitor
+from monitor_modules import configuration, docker_metrics, service_metrics, temperature_metrics, ssh_metrics, smart_metrics, update_metrics, ModuleMonitor
 import docker_snapshot
+import update_check
 
 
 def sensor_tree():
@@ -37,16 +38,18 @@ class ModuleTests(unittest.TestCase):
     def test_local_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'modules.json'
-            self.assertEqual(configuration(path),(False,[],False,False,False))
+            self.assertEqual(configuration(path),(False,[],False,False,False,False))
             path.write_text(json.dumps({'docker':True,'systemd':['nginx.service','nginx.service']}))
-            self.assertEqual(configuration(path),(True,['nginx.service'],False,False,False))
-            path.write_text(json.dumps({'docker':False,'systemd':[],'temperatures':True,'ssh':True,'smart':True}))
-            self.assertEqual(configuration(path),(False,[],True,True,True))
+            self.assertEqual(configuration(path),(True,['nginx.service'],False,False,False,False))
+            path.write_text(json.dumps({'docker':False,'systemd':[],'temperatures':True,'ssh':True,'smart':True,'updates':True}))
+            self.assertEqual(configuration(path),(False,[],True,True,True,True))
+            path.write_text(json.dumps({'docker':False,'systemd':[],'updates':True}))
+            self.assertEqual(configuration(path),(False,[],False,False,False,True))
             for invalid in ('--help.service','ssh.service;id','../x.service','nginx'):
                 path.write_text(json.dumps({'systemd':[invalid]}))
                 with self.assertRaises(ValueError):
                     configuration(path)
-            for invalid in ({'temperatures':'yes'},{'temperatures':1},{'ssh':0},{'ssh':'true'},{'smart':1},{'smart':'yes'},{'unknown':True}):
+            for invalid in ({'temperatures':'yes'},{'temperatures':1},{'ssh':0},{'ssh':'true'},{'smart':1},{'smart':'yes'},{'updates':1},{'updates':'yes'},{'unknown':True}):
                 path.write_text(json.dumps(invalid))
                 with self.assertRaises(ValueError):
                     configuration(path)
@@ -186,5 +189,23 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(monitor.snapshot()['temperatures']['status'],'pending')
         self.assertEqual(monitor.snapshot()['ssh']['status'],'pending')
         self.assertEqual(monitor.snapshot()['smart']['status'],'pending')
-        self.assertEqual(sorted(monitor.snapshot()),['docker','smart','ssh','systemd','temperatures'])
+        self.assertEqual(monitor.snapshot()['updates']['status'],'pending')
+        self.assertEqual(sorted(monitor.snapshot()),['docker','smart','ssh','systemd','temperatures','updates'])
         monitor.close()
+
+    def test_update_metrics_states(self):
+        self.assertEqual(update_metrics(False)['status'],'disabled')
+        with patch.object(update_check,'check',return_value={'status':'ok','reason':'','count':7}):
+            value=update_metrics(True)
+            self.assertEqual(value['status'],'ok')
+            self.assertEqual(value['rows'],[{'name':'updates','count':7}])
+        with patch.object(update_check,'check',return_value={'status':'ok','reason':'','count':0}):
+            self.assertEqual(update_metrics(True)['rows'],[{'name':'updates','count':0}])
+        with patch.object(update_check,'check',return_value={'status':'unavailable','reason':'no_package_manager','count':None}):
+            value=update_metrics(True)
+            self.assertEqual(value['status'],'unavailable')
+            self.assertEqual(value['reason'],'no_package_manager')
+        # Missing or out-of-range data must not be reported as a normal zero.
+        for count in (None,-1,'5',True,10**7):
+            with patch.object(update_check,'check',return_value={'status':'ok','reason':'','count':count}):
+                self.assertEqual(update_metrics(True)['reason'],'invalid_count')

@@ -25,7 +25,7 @@ if [[ "$mode" != install ]]; then
 fi
 
 # Check the complete bundle before touching installed Python files.
-files=(website_probe.py website_client.py ospulse_agent.py monitor_modules.py docker_snapshot.py ssh_snapshot.py smart_snapshot.py module_admin.py ospulse-agent-update.sh)
+files=(website_probe.py website_client.py ospulse_agent.py monitor_modules.py docker_snapshot.py ssh_snapshot.py smart_snapshot.py update_check.py module_admin.py ospulse-agent-update.sh)
 units=(ospulse-agent.service ospulse-docker-snapshot.service ospulse-docker-snapshot.timer ospulse-ssh-snapshot.service ospulse-ssh-snapshot.timer ospulse-smart-snapshot.service ospulse-smart-snapshot.timer ospulse-agent-update.service ospulse-agent-update.path)
 for file in "${files[@]}" "${units[@]}" requirements.txt; do
  test -r "$src/agent/$file"

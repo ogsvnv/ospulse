@@ -6,6 +6,8 @@ import threading
 import time
 from pathlib import Path
 
+import update_check
+
 CONFIG = Path('/etc/ospulse/modules.json')
 DOCKER_SNAPSHOT = Path('/run/ospulse-docker/snapshot.json')
 SSH_SNAPSHOT = Path('/run/ospulse-ssh/snapshot.json')
@@ -17,7 +19,7 @@ MAX_SERVICES = 16
 MAX_CONTAINERS = 256
 MAX_SENSORS = 32
 MAX_DISKS = 16
-MODULES = ('docker', 'systemd', 'temperatures', 'ssh', 'smart')
+MODULES = ('docker', 'systemd', 'temperatures', 'ssh', 'smart', 'updates')
 PERIOD = 30
 
 
@@ -46,12 +48,14 @@ def configuration(path=CONFIG):
     temperatures = data.get('temperatures', False)
     ssh = data.get('ssh', False)
     smart = data.get('smart', False)
+    updates = data.get('updates', False)
     if type(docker) is not bool or not isinstance(units, list) or len(units) > MAX_SERVICES \
-            or type(temperatures) is not bool or type(ssh) is not bool or type(smart) is not bool:
+            or type(temperatures) is not bool or type(ssh) is not bool or type(smart) is not bool \
+            or type(updates) is not bool:
         raise ValueError('Invalid module config')
     if any(not isinstance(unit, str) or not UNIT.fullmatch(unit) for unit in units):
         raise ValueError('Invalid service name')
-    return docker, list(dict.fromkeys(units)), temperatures, ssh, smart
+    return docker, list(dict.fromkeys(units)), temperatures, ssh, smart, updates
 
 
 def text(value, limit=128):
@@ -183,6 +187,19 @@ def smart_metrics(enabled, path=SMART_SNAPSHOT):
         return result('unavailable', reason='snapshot_invalid')
 
 
+def update_metrics(enabled):
+    """Count of available OS updates from the read-only, cached package check."""
+    if not enabled:
+        return result('disabled')
+    data = update_check.check()
+    if data.get('status') != 'ok':
+        return result('unavailable', reason=data.get('reason', '') or 'check_failed')
+    count = data.get('count')
+    if type(count) is not int or not 0 <= count <= 10**6:
+        return result('unavailable', reason='invalid_count')
+    return result('ok', [{'name': 'updates', 'count': count}])
+
+
 def _read_sensor(path, limit=64):
     try:
         return text(path.read_text(), limit).strip()
@@ -277,7 +294,7 @@ class ModuleMonitor:
     def _run(self):
         while not self._stop.is_set():
             try:
-                docker, units, temperatures, ssh, smart = configuration()
+                docker, units, temperatures, ssh, smart, updates_enabled = configuration()
             except (OSError, ValueError, TypeError):
                 updates = {key: result('error', reason='invalid_config') for key in MODULES}
             else:
@@ -285,7 +302,8 @@ class ModuleMonitor:
                 for key, collect in [('docker', lambda: docker_metrics(docker)), ('systemd', lambda: service_metrics(units)),
                                      ('temperatures', lambda: temperature_metrics(temperatures)),
                                      ('ssh', lambda: ssh_metrics(ssh)),
-                                     ('smart', lambda: smart_metrics(smart))]:
+                                     ('smart', lambda: smart_metrics(smart)),
+                                     ('updates', lambda: update_metrics(updates_enabled))]:
                     try:
                         updates[key] = collect()
                     except Exception:
