@@ -25,8 +25,8 @@ if [[ "$mode" != install ]]; then
 fi
 
 # Check the complete bundle before touching installed Python files.
-files=(website_probe.py website_client.py ospulse_agent.py monitor_modules.py docker_snapshot.py ssh_snapshot.py module_admin.py ospulse-agent-update.sh)
-units=(ospulse-agent.service ospulse-docker-snapshot.service ospulse-docker-snapshot.timer ospulse-ssh-snapshot.service ospulse-ssh-snapshot.timer ospulse-agent-update.service ospulse-agent-update.path)
+files=(website_probe.py website_client.py ospulse_agent.py monitor_modules.py docker_snapshot.py ssh_snapshot.py smart_snapshot.py module_admin.py ospulse-agent-update.sh)
+units=(ospulse-agent.service ospulse-docker-snapshot.service ospulse-docker-snapshot.timer ospulse-ssh-snapshot.service ospulse-ssh-snapshot.timer ospulse-smart-snapshot.service ospulse-smart-snapshot.timer ospulse-agent-update.service ospulse-agent-update.path)
 for file in "${files[@]}" "${units[@]}" requirements.txt; do
  test -r "$src/agent/$file"
 done
@@ -41,7 +41,7 @@ install -d -o root -g root -m 755 "$app"
 install -d -o root -g ospulse -m 750 /etc/ospulse
 python3 -m venv "$app/venv"
 "$app/venv/bin/pip" install -r "$src/agent/requirements.txt"
-(cd "$src/agent"; "$app/venv/bin/python" -B -c 'import ospulse_agent, monitor_modules, docker_snapshot, ssh_snapshot, module_admin')
+(cd "$src/agent"; "$app/venv/bin/python" -B -c 'import ospulse_agent, monitor_modules, docker_snapshot, ssh_snapshot, smart_snapshot, module_admin')
 for file in "${files[@]}"; do
  install -o root -g root -m 644 "$src/agent/$file" "$app/$file"
 done

@@ -31,6 +31,10 @@ SPECS = {
     'module_unavailable': ('Модуль мониторинга недоступен', '', 1, 0, 120, False, 'warning', 'high'),
     'temperature_high': ('Высокая температура', '°C', 80, 70, 60, False, 'warning', 'high'),
     'ssh_failed_logins': ('Неудачные попытки входа SSH (счётчик)', '', 50, 0, 60, False, 'warning', 'high'),
+    'disk_reallocated': ('Переназначенные секторы накопителя (счётчик)', '', 1, 0, 60, False, 'warning', 'high'),
+    'disk_pending': ('Секторы в ожидании переназначения (счётчик)', '', 1, 0, 60, False, 'warning', 'high'),
+    'disk_wear_low': ('Износ накопителя', '%', 10, 15, 60, False, 'warning', 'low'),
+    'disk_smart_critical': ('Критический статус SMART накопителя', '', 1, 0, 30, False, 'critical', 'high'),
 }
 WEBSITE_RULES = {'outage':'Сайт недоступен со всех точек','partial':'Частичная недоступность сайта',
                  'point':'Ошибка проверки сайта','source':'Точка проверки недоступна','slow':'Медленный ответ сайта',
@@ -38,7 +42,7 @@ WEBSITE_RULES = {'outage':'Сайт недоступен со всех точе�
 for name,label in WEBSITE_RULES.items():
     severity='critical' if name in ('outage','point','group') else 'warning'
     SPECS['website_'+name]=(label,'',1,0,0,True,severity,'high')
-BINARY = {'website_'+name for name in WEBSITE_RULES} | {'offline', 'interface_down', 'docker_stopped', 'docker_health', 'systemd_failed', 'systemd_inactive', 'module_unavailable'}
+BINARY = {'website_'+name for name in WEBSITE_RULES} | {'offline', 'interface_down', 'docker_stopped', 'docker_health', 'systemd_failed', 'systemd_inactive', 'module_unavailable', 'disk_smart_critical'}
 TARGET_REQUIRED = {'interface_down','docker_stopped','systemd_inactive','module_unavailable'}
 
 
@@ -146,6 +150,12 @@ def observations(host, now):
                 yield 'temperature_high',target,row.get('temp'),at
             elif module=='ssh':
                 yield 'ssh_failed_logins',target,row.get('failed'),at
+            elif module=='smart':
+                yield 'disk_reallocated',target,row.get('reallocated'),at
+                yield 'disk_pending',target,row.get('pending'),at
+                yield 'disk_wear_low',target,row.get('wear'),at
+                critical=row.get('critical')
+                yield 'disk_smart_critical',target,int(critical) if type(critical) is bool else None,at
 
 
 def classify(key, rule, value):

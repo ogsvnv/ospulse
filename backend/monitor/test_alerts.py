@@ -90,6 +90,30 @@ class AlertsTests(TestCase):
         self.sample(180,modules={'temperatures':{'status':'unavailable','collected_at':int((self.now+timedelta(seconds=180)).timestamp()),'reason':'no_sensors','rows':[]}})
         self.assertEqual(Problem.objects.get(rule='temperature_high').state,'resolved')
 
+    def test_smart_rule_lifecycle_and_targets(self):
+        self.cfg.rules={'disk_pending':{'enabled':True,'duration':0}}
+        self.cfg.save()
+        sick={'smart':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[
+            {'name':'sda','model':'','reallocated':0,'pending':2,'wear':None,'critical':False},
+            {'name':'nvme0n1','model':'','reallocated':None,'pending':None,'wear':None,'critical':False}]}}
+        self.sample(0,modules=sick)
+        self.assertEqual(list(Problem.objects.filter(rule='disk_pending').values_list('target','state')), [('sda','active')])
+        # Pending sectors can recover when the sector is successfully remapped.
+        healed={'smart':{'status':'ok','collected_at':int((self.now+timedelta(seconds=60)).timestamp()),'rows':[
+            {'name':'sda','model':'','reallocated':0,'pending':0,'wear':None,'critical':False},
+            {'name':'nvme0n1','model':'','reallocated':None,'pending':None,'wear':None,'critical':False}]}}
+        self.sample(60,modules=healed)
+        self.assertEqual(Problem.objects.get(rule='disk_pending').state,'resolved')
+        # Only disks named in targets alert; a missing disk never resolves or invents problems.
+        self.cfg.rules={'disk_smart_critical':{'enabled':True,'duration':0,'targets':['nvme0n1']}}
+        self.cfg.save()
+        self.sample(120,modules={'smart':{'status':'ok','collected_at':int((self.now+timedelta(seconds=120)).timestamp()),'rows':[
+            {'name':'sda','model':'','reallocated':0,'pending':0,'wear':None,'critical':True}]}})
+        self.assertFalse(Problem.objects.filter(rule='disk_smart_critical',state__in=['pending','active']).exists())
+        self.sample(180,modules={'smart':{'status':'ok','collected_at':int((self.now+timedelta(seconds=180)).timestamp()),'rows':[
+            {'name':'nvme0n1','model':'','reallocated':None,'pending':None,'wear':None,'critical':True}]}})
+        self.assertEqual(list(Problem.objects.filter(rule='disk_smart_critical').values_list('target','state')), [('nvme0n1','active')])
+
     def test_all_current_rule_observations(self):
         self.host.inventory={'logical_cores':4}
         self.host.latest.update(disks=[{'mount':'/data','percent':95,'free':2**30}],interfaces=[
@@ -97,12 +121,19 @@ class AlertsTests(TestCase):
             modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6}]},
                      'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]},
                      'temperatures':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'coretemp/Package Id 0','temp':85}]},
-                     'ssh':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'ssh','failed':75}]}})
+                     'ssh':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'ssh','failed':75}]},
+                     'smart':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[
+                         {'name':'sda','model':'','reallocated':3,'pending':1,'wear':8,'critical':False},
+                         {'name':'nvme0n1','model':'','reallocated':None,'pending':None,'wear':None,'critical':True}]}})
         rows=list(observations(self.host,self.now))
         self.assertEqual({row[0] for row in rows},{key for key in SPECS if not key.startswith('website_')})
         self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
         self.assertIn(('temperature_high','coretemp/Package Id 0',85,self.now),rows)
         self.assertIn(('ssh_failed_logins','ssh',75,self.now),rows)
+        self.assertIn(('disk_reallocated','sda',3,self.now),rows)
+        self.assertIn(('disk_pending','sda',1,self.now),rows)
+        self.assertIn(('disk_wear_low','sda',8,self.now),rows)
+        self.assertIn(('disk_smart_critical','nvme0n1',1,self.now),rows)
         for key,rule in defaults().items():
             self.assertEqual(classify(key,rule,rule['threshold']),'bad')
             self.assertEqual(classify(key,rule,rule['recovery']),'good')
