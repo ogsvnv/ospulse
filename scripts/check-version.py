@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -55,6 +56,25 @@ assert history == sorted(
     key=lambda value: tuple(map(int, value.split('.'))),
     reverse=True,
 ), 'CalVer release order'
+
+# --check-tags: каждый опубликованный тег v* CalVer обязан иметь раздел
+# в CHANGELOG.md. Проверка осознанно opt-in: в shallow-клонах без тегов
+# локальный запуск не должен ломаться; CI использует fetch-depth: 0.
+if '--check-tags' in sys.argv[1:]:
+    published = [
+        tag
+        for tag in subprocess.check_output(
+            ['git', 'tag', '--list', 'v*'], cwd=root, text=True
+        ).split()
+        if calver.fullmatch(tag[1:])
+    ]
+    sections = set(history)
+    missing = sorted(tag for tag in published if tag[1:] not in sections)
+    assert not missing, (
+        'Published CalVer tags without CHANGELOG section: '
+        + ', '.join(missing)
+    )
+    print(f'All {len(published)} published v* tags have CHANGELOG sections')
 
 previous = os.environ.get('OSPULSE_PREVIOUS_REF', '')
 if previous and previous != '0' * 40:
