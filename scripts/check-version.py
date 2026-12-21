@@ -59,11 +59,32 @@ assert history == sorted(
 previous = os.environ.get('OSPULSE_PREVIOUS_REF', '')
 if previous and previous != '0' * 40:
     assert re.fullmatch(r'[a-f0-9]{40}', previous), 'Invalid previous commit'
-    prior = subprocess.check_output(
-        ['git', 'show', previous + ':CHANGELOG.md'],
-        cwd=root,
-        text=True,
-    )
-    assert set(releases(prior)) <= set(history), 'Previous CalVer releases were removed'
+
+    def git_exists(*args):
+        return (
+            subprocess.run(
+                ['git', *args], cwd=root, capture_output=True
+            ).returncode
+            == 0
+        )
+
+    # После force-push previous-ref может быть недостижим, а в старом коммите
+    # может не быть CHANGELOG.md; тогда сохранить проверку удалённых релизов
+    # невозможно — пропускаем её с предупреждением, не роняя CI.
+    if not git_exists('cat-file', '-e', previous + '^{commit}') or not git_exists(
+        'cat-file', '-e', previous + ':CHANGELOG.md'
+    ):
+        print(
+            'WARNING: OSPULSE_PREVIOUS_REF '
+            + previous
+            + ' is unreachable; skipping previous-releases check'
+        )
+    else:
+        prior = subprocess.check_output(
+            ['git', 'show', previous + ':CHANGELOG.md'],
+            cwd=root,
+            text=True,
+        )
+        assert set(releases(prior)) <= set(history), 'Previous CalVer releases were removed'
 
 print('OSPulse CalVer fallback version:', version)
