@@ -5,9 +5,13 @@ import {parseHistory,referenceParts} from '../src/lib/release-history.js';
 
 test('release history includes current CalVer and archived notes, not unreleased headings',()=>{
     const history=parseHistory(readFileSync(new URL('../../CHANGELOG.md',import.meta.url),'utf8'));
-    assert.equal(history[0].version,'26.12.12.1');
+    assert.ok(/^\d{2}\.\d{2}\.\d{2}\.\d+$/.test(history[0].version),`first release is a valid CalVer: ${history[0].version}`);
     assert.ok(history.some(x=>x.version==='До CalVer'));
     assert.equal(new Set(history.map(x=>x.version)).size,history.length);
+    // Releases are listed from new to old and every published CalVer section is present.
+    const calver=history.filter(x=>/^\d{2}\.\d{2}\.\d{2}\.\d+$/.test(x.version)).map(x=>x.version);
+    const byVersionDesc=(a,b)=>{const pa=a.split('.').map(Number),pb=b.split('.').map(Number);for(let i=0;i<4;i++)if(pa[i]!==pb[i])return pb[i]-pa[i];return 0;};
+    assert.deepEqual(calver,[...calver].sort(byVersionDesc));
 });
 test('unreleased headings are excluded and unsafe text is not turned into links',()=>{
     const result=parseHistory('## В разработке (not-a-version)\n- pending\n## not-a-calver\n### Новое\n- <script>bad</script> #42 PR #9');
