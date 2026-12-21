@@ -5,21 +5,90 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from monitor_modules import configuration, docker_metrics, service_metrics, ModuleMonitor
+from monitor_modules import configuration, docker_metrics, service_metrics, temperature_metrics, ModuleMonitor
 import docker_snapshot
+
+
+def sensor_tree():
+    """Minimal fake /sys tree: two hwmon chips and one thermal zone."""
+    directory=tempfile.TemporaryDirectory()
+    tmp=Path(directory.name)
+    hwmon=tmp/'hwmon'
+    chip=hwmon/'hwmon0'
+    chip.mkdir(parents=True)
+    (chip/'name').write_text('coretemp\n')
+    (chip/'temp1_input').write_text('45500\n')
+    (chip/'temp1_label').write_text('Package Id 0\n')
+    (chip/'temp2_input').write_text('72000\n')
+    (chip/'temp3_input').write_text('-273000\n')  # faulty reading, must be skipped
+    nvme=hwmon/'hwmon1'
+    nvme.mkdir()
+    (nvme/'name').write_text('nvme\n')
+    (nvme/'temp1_input').write_text('38000\n')
+    thermal=Path(tmp)/'thermal'
+    zone=thermal/'thermal_zone0'
+    zone.mkdir(parents=True)
+    (zone/'type').write_text('x86_pkg_temp\n')
+    (zone/'temp').write_text('55000\n')
+    return directory, hwmon, thermal
 
 
 class ModuleTests(unittest.TestCase):
     def test_local_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'modules.json'
-            self.assertEqual(configuration(path),(False,[]))
+            self.assertEqual(configuration(path),(False,[],False))
             path.write_text(json.dumps({'docker':True,'systemd':['nginx.service','nginx.service']}))
-            self.assertEqual(configuration(path),(True,['nginx.service']))
+            self.assertEqual(configuration(path),(True,['nginx.service'],False))
+            path.write_text(json.dumps({'docker':False,'systemd':[],'temperatures':True}))
+            self.assertEqual(configuration(path),(False,[],True))
             for invalid in ('--help.service','ssh.service;id','../x.service','nginx'):
                 path.write_text(json.dumps({'systemd':[invalid]}))
                 with self.assertRaises(ValueError):
                     configuration(path)
+            for invalid in ({'temperatures':'yes'},{'temperatures':1},{'unknown':True}):
+                path.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    configuration(path)
+
+    def test_temperature_metrics_reads_sysfs_without_shell(self):
+        directory, hwmon, thermal = sensor_tree()
+        self.addCleanup(directory.cleanup)
+        value = temperature_metrics(True, hwmon, thermal)
+        self.assertEqual(value['status'], 'ok')
+        names = [row['name'] for row in value['rows']]
+        self.assertEqual(names, ['coretemp/Package Id 0', 'coretemp/temp2', 'nvme/temp1', 'x86_pkg_temp/thermal_zone0'])
+        self.assertEqual([row['temp'] for row in value['rows']], [45.5, 72.0, 38.0, 55.0])
+        self.assertEqual(temperature_metrics(False, hwmon, thermal)['status'], 'disabled')
+
+    def test_temperature_metrics_no_sensors_is_unavailable_not_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            value = temperature_metrics(True, Path(tmp)/'hwmon', Path(tmp)/'thermal')
+            self.assertEqual(value['status'], 'unavailable')
+            self.assertEqual(value['reason'], 'no_sensors')
+
+    def test_temperature_metrics_missing_and_faulty_sensors_are_skipped(self):
+        directory, hwmon, thermal = sensor_tree()
+        self.addCleanup(directory.cleanup)
+        (hwmon/'hwmon0'/'temp1_label').unlink()
+        (hwmon/'hwmon1'/'temp1_input').write_text('not-a-number\n')
+        (thermal/'thermal_zone0'/'temp').write_text('999000\n')  # impossible value
+        value = temperature_metrics(True, hwmon, thermal)
+        self.assertEqual([row['name'] for row in value['rows']], ['coretemp/temp1', 'coretemp/temp2'])
+        self.assertEqual(value['rows'][0]['temp'], 45.5)
+
+    def test_temperature_metrics_is_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hwmon = Path(tmp)/'hwmon'
+            hwmon.mkdir()
+            chip = hwmon/'hwmon0'
+            chip.mkdir()
+            (chip/'name').write_text('many\n')
+            for index in range(40):
+                (chip/f'temp{index+1}_input').write_text('50000\n')
+            value = temperature_metrics(True, hwmon, Path(tmp)/'thermal')
+            self.assertEqual(value['status'], 'ok')
+            self.assertEqual(len(value['rows']), 32)
 
     def test_docker_disabled_missing_stale_and_fresh(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -70,4 +139,6 @@ class ModuleTests(unittest.TestCase):
     def test_initial_snapshot(self):
         monitor=ModuleMonitor()
         self.assertEqual(monitor.snapshot()['docker']['status'],'pending')
+        self.assertEqual(monitor.snapshot()['temperatures']['status'],'pending')
+        self.assertEqual(sorted(monitor.snapshot()),['docker','systemd','temperatures'])
         monitor.close()

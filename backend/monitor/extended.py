@@ -59,12 +59,16 @@ def extended(data):
     return updates
 
 
+def temperature(value):
+    return type(value) in (int,float) and -50 <= value <= 150 and math.isfinite(value)
+
 def clean_modules(value):
     if not isinstance(value,dict):
         raise ValueError
     schemas={
         'docker': ({**dict.fromkeys(('id','name','image','state','health','started_at'),string),'restarts':number},256),
         'systemd': ({**dict.fromkeys(('name','load','active','sub'),string),'restarts':number},16),
+        'temperatures': ({'name':string,'temp':temperature},32),
     }
     modules={}
     for key,(schema,limit) in schemas.items():

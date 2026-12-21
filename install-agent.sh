@@ -115,13 +115,14 @@ configure_website_probe(){
  "$app/venv/bin/python" "$app/website_client.py" "$hosts"
 }
 configure_modules(){
- local docker=false units old_units
+ local docker=false units old_units temps=false
  old_units=$( "$app/venv/bin/python" -c 'from pathlib import Path; import sys; sys.path.insert(0,"/opt/ospulse-agent"); from monitor_modules import configuration; print(" ".join(configuration()[1]))' 2>/dev/null || true )
  if confirm 'Включить мониторинг Docker? Для сбора потребуется отдельно включить локальный root-таймер.'; then docker=true; fi
  units=$(ask 'Службы systemd через пробел (введите - для отключения)' "$old_units") || return 1
  # Use explicit "-" to clear an existing list in text mode.
  [[ "$units" != "-" ]] || units=''
- "$app/venv/bin/python" - "$docker" "$units" <<'PYMODULE'
+ if confirm 'Включить мониторинг температур CPU и накопителей (чтение hwmon/sysfs, привилегии не расширяются)?'; then temps=true; fi
+ "$app/venv/bin/python" - "$docker" "$units" "$temps" <<'PYMODULE'
 import json,sys,os,tempfile,grp
 from pathlib import Path
 sys.path.insert(0,"/opt/ospulse-agent")
@@ -132,7 +133,7 @@ if len(units)>MAX_SERVICES or any(not UNIT.fullmatch(u) for u in units):
 path=Path("/etc/ospulse/modules.json")
 fd,tmp=tempfile.mkstemp(dir=path.parent)
 try:
-    with os.fdopen(fd,"w") as f: json.dump({"docker":sys.argv[1]=="true","systemd":units},f); f.write("\n")
+    with os.fdopen(fd,"w") as f: json.dump({"docker":sys.argv[1]=="true","systemd":units,"temperatures":sys.argv[3]=="true"},f); f.write("\n")
     os.chown(tmp,0,grp.getgrnam("ospulse").gr_gid)
     os.chmod(tmp,0o640)
     os.replace(tmp,path)

@@ -36,11 +36,21 @@ def discover_services():
     return [line.split()[0] for line in proc.stdout.splitlines() if line.split()]
 
 
-def write_config(path, units, gid):
+def sensors_present():
+    for base, pattern in ((Path("/sys/class/hwmon"), "hwmon*"), (Path("/sys/class/thermal"), "thermal_zone*")):
+        try:
+            if any(base.glob(pattern)):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def write_config(path, units, gid, temperatures=True):
     fd, tmp = tempfile.mkstemp(prefix=".modules-", dir=path.parent)
     try:
         with os.fdopen(fd, "w") as stream:
-            json.dump({"docker": True, "systemd": units}, stream, indent=2)
+            json.dump({"docker": True, "systemd": units, "temperatures": temperatures}, stream, indent=2)
             stream.write("\n")
         os.chown(tmp, 0, gid)
         os.chmod(tmp, 0o640)
@@ -51,10 +61,12 @@ def write_config(path, units, gid):
 
 
 def enable_all():
-    _, existing = configuration()
+    _, existing, _ = configuration()
     units = select_services(existing, discover_services())
-    write_config(CONFIG, units, grp.getgrnam("ospulse").gr_gid)
+    temperatures = sensors_present()
+    write_config(CONFIG, units, grp.getgrnam("ospulse").gr_gid, temperatures)
     print("systemd: " + ", ".join(units), flush=True)
+    print("Температуры: " + ("модуль включён" if temperatures else "сенсоры не обнаружены, модуль отключён"), flush=True)
     if os.access("/usr/bin/docker", os.X_OK):
         subprocess.run(["/usr/bin/systemctl", "enable", "--now",
                         "ospulse-docker-snapshot.timer"], check=True, timeout=60)
