@@ -15,6 +15,9 @@ class Sample(models.Model):
     host=models.ForeignKey(Host,on_delete=models.CASCADE)
     timestamp=models.DateTimeField(auto_now_add=True,db_index=True)
     metrics=models.JSONField()
+    # Set only for measurements replayed from an agent's offline buffer; lets the
+    # backend deduplicate a re-sent batch. Null for all live ingests.
+    buffer_id=models.CharField(max_length=32,null=True,blank=True,db_index=True)
     class Meta:
         indexes=[models.Index(fields=['host','-timestamp'],name='monitor_sample_host_time_idx')]
 
