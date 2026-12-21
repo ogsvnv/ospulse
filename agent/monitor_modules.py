@@ -8,9 +8,12 @@ from pathlib import Path
 
 CONFIG = Path('/etc/ospulse/modules.json')
 DOCKER_SNAPSHOT = Path('/run/ospulse-docker/snapshot.json')
+HWMON = Path('/sys/class/hwmon')
+THERMAL = Path('/sys/class/thermal')
 UNIT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.@:\\-]{0,119}\.service')
 MAX_SERVICES = 16
 MAX_CONTAINERS = 256
+MAX_SENSORS = 32
 PERIOD = 30
 
 
@@ -32,15 +35,16 @@ def configuration(path=CONFIG):
         data = read_json(path, 8192)
     except FileNotFoundError:
         data = {}
-    if not isinstance(data, dict) or set(data) - {'docker', 'systemd'}:
+    if not isinstance(data, dict) or set(data) - {'docker', 'systemd', 'temperatures'}:
         raise ValueError('Invalid module config')
     docker = data.get('docker', False)
     units = data.get('systemd', [])
-    if type(docker) is not bool or not isinstance(units, list) or len(units) > MAX_SERVICES:
+    temperatures = data.get('temperatures', False)
+    if type(docker) is not bool or not isinstance(units, list) or len(units) > MAX_SERVICES or type(temperatures) is not bool:
         raise ValueError('Invalid module config')
     if any(not isinstance(unit, str) or not UNIT.fullmatch(unit) for unit in units):
         raise ValueError('Invalid service name')
-    return docker, list(dict.fromkeys(units))
+    return docker, list(dict.fromkeys(units)), temperatures
 
 
 def text(value, limit=128):
@@ -103,11 +107,85 @@ def docker_metrics(enabled, path=DOCKER_SNAPSHOT):
         return result('unavailable', reason='snapshot_invalid')
 
 
+def _read_sensor(path, limit=64):
+    try:
+        return text(path.read_text(), limit).strip()
+    except OSError:
+        return ''
+
+
+def _hwmon_rows(base):
+    rows = []
+    try:
+        entries = sorted(base.glob('hwmon*'))
+    except OSError:
+        return rows
+    for entry in entries:
+        chip = _read_sensor(entry / 'name') or entry.name
+        try:
+            inputs = sorted(entry.glob('temp*_input'))
+        except OSError:
+            continue
+        for input_path in inputs:
+            try:
+                raw = int(input_path.read_text().strip())
+            except (OSError, ValueError):
+                continue
+            temp = raw / 1000.0
+            if not -50 <= temp <= 150:
+                continue  # Faulty sensors report impossible values; skip them.
+            label = _read_sensor(input_path.with_name(input_path.name[:-6] + '_label'))
+            name = f'{chip}/{label or input_path.name[:-6]}'
+            rows.append({'name': name[:128], 'temp': round(temp, 1)})
+            if len(rows) >= MAX_SENSORS:
+                return rows
+    return rows
+
+
+def _thermal_rows(base):
+    rows = []
+    try:
+        entries = sorted(base.glob('thermal_zone*'))
+    except OSError:
+        return rows
+    for entry in entries:
+        kind = _read_sensor(entry / 'type') or entry.name
+        try:
+            raw = int((entry / 'temp').read_text().strip())
+        except (OSError, ValueError):
+            continue
+        temp = raw / 1000.0
+        if not -50 <= temp <= 150:
+            continue
+        rows.append({'name': f'{kind}/{entry.name}'[:128], 'temp': round(temp, 1)})
+        if len(rows) >= MAX_SENSORS:
+            break
+    return rows
+
+
+def temperature_metrics(enabled, hwmon=HWMON, thermal=THERMAL):
+    """Read CPU/disk temperatures from hwmon and thermal sysfs; no new privileges."""
+    if not enabled:
+        return result('disabled')
+    rows = []
+    seen = set()
+    for row in _hwmon_rows(hwmon) + _thermal_rows(thermal):
+        if row['name'] in seen:
+            continue
+        seen.add(row['name'])
+        rows.append(row)
+        if len(rows) >= MAX_SENSORS:
+            break
+    if not rows:
+        return result('unavailable', reason='no_sensors')
+    return result('ok', rows)
+
+
 class ModuleMonitor:
     """One daemon worker, bounded subprocess calls, cached results."""
     def __init__(self):
         self._lock = threading.Lock()
-        self._snapshot = {key: result('pending') for key in ('docker', 'systemd')}
+        self._snapshot = {key: result('pending') for key in ('docker', 'systemd', 'temperatures')}
         self._stop = threading.Event()
 
     def start(self):
@@ -123,12 +201,13 @@ class ModuleMonitor:
     def _run(self):
         while not self._stop.is_set():
             try:
-                docker, units = configuration()
+                docker, units, temperatures = configuration()
             except (OSError, ValueError, TypeError):
-                updates = {key: result('error', reason='invalid_config') for key in ('docker', 'systemd')}
+                updates = {key: result('error', reason='invalid_config') for key in ('docker', 'systemd', 'temperatures')}
             else:
                 updates = {}
-                for key, collect in [('docker', lambda: docker_metrics(docker)), ('systemd', lambda: service_metrics(units))]:
+                for key, collect in [('docker', lambda: docker_metrics(docker)), ('systemd', lambda: service_metrics(units)),
+                                     ('temperatures', lambda: temperature_metrics(temperatures))]:
                     try:
                         updates[key] = collect()
                     except Exception:

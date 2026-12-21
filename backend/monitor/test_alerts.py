@@ -73,15 +73,34 @@ class AlertsTests(TestCase):
         self.sample(0,interfaces=[{'name':'eth0','up':False},{'name':'eth1','up':False}])
         self.assertEqual(list(Problem.objects.values_list('rule','target')), [('interface_down','eth0')])
 
+    def test_temperature_rule_lifecycle_and_targets(self):
+        self.cfg.rules={'temperature_high':{'enabled':True,'duration':0}}
+        self.cfg.save()
+        hot={'temperatures':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'coretemp/temp1','temp':85},{'name':'nvme/temp1','temp':40}]}}
+        self.sample(0,modules=hot)
+        self.assertEqual(list(Problem.objects.filter(rule='temperature_high').values_list('target','state')), [('coretemp/temp1','active')])
+        cool={**hot,'temperatures':{'status':'ok','collected_at':int((self.now+timedelta(seconds=60)).timestamp()),'rows':[{'name':'coretemp/temp1','temp':65},{'name':'nvme/temp1','temp':40}]}}
+        self.sample(60,modules=cool)
+        self.assertEqual(Problem.objects.get(rule='temperature_high').state,'resolved')
+        # Sensor named in targets only alerts on that sensor; missing data never resolves.
+        self.cfg.rules={'temperature_high':{'enabled':True,'duration':0,'targets':['nvme/temp1']}}
+        self.cfg.save()
+        self.sample(120,modules={'temperatures':{'status':'ok','collected_at':int((self.now+timedelta(seconds=120)).timestamp()),'rows':[{'name':'coretemp/temp1','temp':90}]}})
+        self.assertFalse(Problem.objects.filter(rule='temperature_high',state__in=['pending','active']).exists())
+        self.sample(180,modules={'temperatures':{'status':'unavailable','collected_at':int((self.now+timedelta(seconds=180)).timestamp()),'reason':'no_sensors','rows':[]}})
+        self.assertEqual(Problem.objects.get(rule='temperature_high').state,'resolved')
+
     def test_all_current_rule_observations(self):
         self.host.inventory={'logical_cores':4}
         self.host.latest.update(disks=[{'mount':'/data','percent':95,'free':2**30}],interfaces=[
             {'name':'eth0','up':False,'rx':12500000,'tx':10,'errors_in':101,'errors_out':102}],
             modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6}]},
-                     'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]}})
+                     'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]},
+                     'temperatures':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'coretemp/Package Id 0','temp':85}]}})
         rows=list(observations(self.host,self.now))
         self.assertEqual({row[0] for row in rows},{key for key in SPECS if not key.startswith('website_')})
         self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
+        self.assertIn(('temperature_high','coretemp/Package Id 0',85,self.now),rows)
         for key,rule in defaults().items():
             self.assertEqual(classify(key,rule,rule['threshold']),'bad')
             self.assertEqual(classify(key,rule,rule['recovery']),'good')

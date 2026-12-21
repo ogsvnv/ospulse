@@ -33,6 +33,21 @@ class ModulesTests(TestCase):
         self.assertEqual(Sample.objects.count(),0)
 
 
+    def test_temperatures_module_rows_are_cleaned_and_bounded(self):
+        payload={'temperatures':{'status':'ok','collected_at':1790000000,'rows':[
+            {'name':'coretemp/Package Id 0','temp':45.5,'voltage':'secret'},
+            {'name':'nvme/temp1','temp':-5.0}]}}
+        self.assertEqual(self.ingest(modules=payload).status_code,200)
+        data=self.client.get(f'/api/hosts/{self.host.pk}/').json()['metrics']['modules']['temperatures']
+        self.assertEqual(data['rows'][0],{'name':'coretemp/Package Id 0','temp':45.5})
+        self.assertEqual(data['rows'][1]['temp'],-5.0)
+        self.assertNotIn('modules',Sample.objects.first().metrics)
+        for invalid in ({'name':'x','temp':200},{'name':'x','temp':-60},{'name':'x','temp':True},{'name':'x','temp':'45'}):
+            value={'temperatures':{'status':'ok','collected_at':1790000000,'rows':[invalid]}}
+            self.assertEqual(self.ingest(modules=value).status_code,400)
+        rows=[{'name':f'sensor{i}','temp':50} for i in range(33)]
+        self.assertEqual(self.ingest(modules={'temperatures':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
+
     def test_dockers_endpoint_returns_latest_inventory_by_host(self):
         payload = {'docker': {'status': 'ok', 'collected_at': 1790000000,
                               'rows': [{'id': 'abc123', 'name': 'web',

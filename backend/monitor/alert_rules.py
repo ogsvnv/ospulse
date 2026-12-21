@@ -29,6 +29,7 @@ SPECS = {
     'systemd_inactive': ('Служба systemd не активна', '', 1, 0, 30, False, 'warning', 'high'),
     'systemd_restarts': ('Перезапуски systemd (счётчик)', '', 5, 0, 30, False, 'warning', 'high'),
     'module_unavailable': ('Модуль мониторинга недоступен', '', 1, 0, 120, False, 'warning', 'high'),
+    'temperature_high': ('Высокая температура', '°C', 80, 70, 60, False, 'warning', 'high'),
 }
 WEBSITE_RULES = {'outage':'Сайт недоступен со всех точек','partial':'Частичная недоступность сайта',
                  'point':'Ошибка проверки сайта','source':'Точка проверки недоступна','slow':'Медленный ответ сайта',
@@ -140,6 +141,8 @@ def observations(host, now):
                 yield 'systemd_failed',target,int(state=='failed') if state in ('active','failed','inactive','activating','deactivating','reloading') else None,at
                 yield 'systemd_inactive',target,int(state!='active') if state in ('active','failed','inactive') else None,at
                 yield 'systemd_restarts',target,row.get('restarts'),at
+            elif module=='temperatures':
+                yield 'temperature_high',target,row.get('temp'),at
 
 
 def classify(key, rule, value):
