@@ -84,6 +84,24 @@ class ModulesTests(TestCase):
         rows=[{'name':f'updates{i}','count':1} for i in range(2)]
         self.assertEqual(self.ingest(modules={'updates':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
 
+    def test_power_module_rows_are_cleaned_and_bounded(self):
+        payload={'power':{'status':'ok','collected_at':1790000000,'rows':[
+            {'name':'BAT0','type':'Battery','status':'Discharging','percent':42,'serial':'never'},
+            {'name':'ADP1','type':'Mains','status':'','online':False}]}}
+        self.assertEqual(self.ingest(modules=payload).status_code,200)
+        data=self.client.get(f'/api/hosts/{self.host.pk}/').json()['metrics']['modules']['power']
+        self.assertEqual(data['rows'][0],{'name':'BAT0','type':'Battery','status':'Discharging','percent':42})
+        self.assertEqual(data['rows'][1],{'name':'ADP1','type':'Mains','status':'','online':False})
+        self.assertNotIn('modules',Sample.objects.first().metrics)
+        for invalid in ({'name':'BAT0','type':'Battery','status':'Discharging','percent':101},
+                        {'name':'BAT0','type':'Battery','status':'Discharging','percent':-1},
+                        {'name':'BAT0','type':'Battery','status':'Discharging','percent':'42'},
+                        {'name':'ADP1','type':'Mains','status':'','online':'yes'}):
+            value={'power':{'status':'ok','collected_at':1790000000,'rows':[invalid]}}
+            self.assertEqual(self.ingest(modules=value).status_code,400)
+        rows=[{'name':f'SUP{i}','type':'USB','status':''} for i in range(9)]
+        self.assertEqual(self.ingest(modules={'power':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
+
     def test_dockers_endpoint_returns_latest_inventory_by_host(self):
         payload = {'docker': {'status': 'ok', 'collected_at': 1790000000,
                               'rows': [{'id': 'abc123', 'name': 'web',

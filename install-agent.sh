@@ -115,7 +115,7 @@ configure_website_probe(){
  "$app/venv/bin/python" "$app/website_client.py" "$hosts"
 }
 configure_modules(){
- local docker=false units old_units temps=false ssh=false smart=false updates=false
+ local docker=false units old_units temps=false ssh=false smart=false updates=false power=false
  old_units=$( "$app/venv/bin/python" -c 'from pathlib import Path; import sys; sys.path.insert(0,"/opt/ospulse-agent"); from monitor_modules import configuration; print(" ".join(configuration()[1]))' 2>/dev/null || true )
  if confirm 'Включить мониторинг Docker? Для сбора потребуется отдельно включить локальный root-таймер.'; then docker=true; fi
  units=$(ask 'Службы systemd через пробел (введите - для отключения)' "$old_units") || return 1
@@ -125,7 +125,8 @@ configure_modules(){
  if confirm 'Включить счётчик неудачных попыток входа SSH? Для сбора потребуется отдельно включить локальный root-таймер.'; then ssh=true; fi
  if confirm 'Включить SMART-диагностику накопителей? Требуется smartmontools (smartctl); сборщик отдельный root-таймер.'; then smart=true; fi
  if confirm 'Включить проверку доступных обновлений ОС (только счётчик, установка недоступна)?'; then updates=true; fi
- "$app/venv/bin/python" - "$docker" "$units" "$temps" "$ssh" "$smart" "$updates" <<'PYMODULE'
+ if confirm 'Включить мониторинг аккумулятора/ИБП (чтение /sys/class/power_supply, привилегии не расширяются)?'; then power=true; fi
+ "$app/venv/bin/python" - "$docker" "$units" "$temps" "$ssh" "$smart" "$updates" "$power" <<'PYMODULE'
 import json,sys,os,tempfile,grp
 from pathlib import Path
 sys.path.insert(0,"/opt/ospulse-agent")
@@ -136,7 +137,7 @@ if len(units)>MAX_SERVICES or any(not UNIT.fullmatch(u) for u in units):
 path=Path("/etc/ospulse/modules.json")
 fd,tmp=tempfile.mkstemp(dir=path.parent)
 try:
-    with os.fdopen(fd,"w") as f: json.dump({"docker":sys.argv[1]=="true","systemd":units,"temperatures":sys.argv[3]=="true","ssh":sys.argv[4]=="true","smart":sys.argv[5]=="true","updates":sys.argv[6]=="true"},f); f.write("\n")
+    with os.fdopen(fd,"w") as f: json.dump({"docker":sys.argv[1]=="true","systemd":units,"temperatures":sys.argv[3]=="true","ssh":sys.argv[4]=="true","smart":sys.argv[5]=="true","updates":sys.argv[6]=="true","power":sys.argv[7]=="true"},f); f.write("\n")
     os.chown(tmp,0,grp.getgrnam("ospulse").gr_gid)
     os.chmod(tmp,0o640)
     os.replace(tmp,path)

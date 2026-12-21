@@ -47,11 +47,11 @@ def sensors_present():
     return False
 
 
-def write_config(path, units, gid, temperatures=True, ssh=True, smart=True, updates=True):
+def write_config(path, units, gid, temperatures=True, ssh=True, smart=True, updates=True, power=True):
     fd, tmp = tempfile.mkstemp(prefix=".modules-", dir=path.parent)
     try:
         with os.fdopen(fd, "w") as stream:
-            json.dump({"docker": True, "systemd": units, "temperatures": temperatures, "ssh": ssh, "smart": smart, "updates": updates}, stream, indent=2)
+            json.dump({"docker": True, "systemd": units, "temperatures": temperatures, "ssh": ssh, "smart": smart, "updates": updates, "power": power}, stream, indent=2)
             stream.write("\n")
         os.chown(tmp, 0, gid)
         os.chmod(tmp, 0o640)
@@ -62,10 +62,10 @@ def write_config(path, units, gid, temperatures=True, ssh=True, smart=True, upda
 
 
 def enable_all():
-    _, existing, _, _, _, _ = configuration()
+    _, existing, _, _, _, _, _ = configuration()
     units = select_services(existing, discover_services())
     temperatures = sensors_present()
-    write_config(CONFIG, units, grp.getgrnam("ospulse").gr_gid, temperatures, True, True, True)
+    write_config(CONFIG, units, grp.getgrnam("ospulse").gr_gid, temperatures, True, True, True, True)
     print("systemd: " + ", ".join(units), flush=True)
     print("Температуры: " + ("модуль включён" if temperatures else "сенсоры не обнаружены, модуль отключён"), flush=True)
     if os.access("/usr/bin/docker", os.X_OK):
@@ -86,6 +86,7 @@ def enable_all():
     else:
         print("SMART: модуль включён, smartctl не обнаружен (установите smartmontools)")
     print("Обновления ОС: модуль включён (только проверка и счётчик, установка недоступна)")
+    print("Аккумулятор/ИБП: модуль включён (чтение /sys/class/power_supply, привилегии не расширяются)")
     mode = ensure_default_policy(grp.getgrnam("ospulse").gr_gid)
     print("Проверка сайтов: " + mode)
     if mode == "invalid":
