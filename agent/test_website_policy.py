@@ -82,14 +82,15 @@ class WebsitePolicyTests(unittest.TestCase):
         lookup.return_value = [(2, 1, 6, "", ("127.0.0.1", 443))]
         self.assertEqual(run(self.task()["spec"], None)["error"], "policy_blocked")
 
+    @patch("module_admin.shutil.which", return_value=None)
     @patch("module_admin.ensure_default_policy", return_value="public")
     @patch("module_admin.subprocess.run")
     @patch("module_admin.os.access", return_value=False)
     @patch("module_admin.write_config")
     @patch("module_admin.discover_services", return_value=["ssh.service"])
-    @patch("module_admin.configuration", return_value=(False, [], False, False))
+    @patch("module_admin.configuration", return_value=(False, [], False, False, False))
     @patch("module_admin.grp.getgrnam")
-    def test_enable_all_invokes_probe_policy(self, group, config, discover, write, access, run, ensure):
+    def test_enable_all_invokes_probe_policy(self, group, config, discover, write, access, run, ensure, which):
         group.return_value.gr_gid = 42
         module_admin.enable_all()
         ensure.assert_called_once_with(42)

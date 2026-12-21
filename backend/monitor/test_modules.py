@@ -59,6 +59,18 @@ class ModulesTests(TestCase):
         rows=[{'name':f'ssh{i}','failed':1} for i in range(5)]
         self.assertEqual(self.ingest(modules={'ssh':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
 
+    def test_smart_module_rows_are_cleaned_and_bounded(self):
+        payload={'smart':{'status':'ok','collected_at':1790000000,'rows':[
+            {'name':'sda','model':'Samsung SSD 860','reallocated':4,'pending':None,'wear':92,'critical':False,'serial':'never'}]}}
+        self.assertEqual(self.ingest(modules=payload).status_code,200)
+        data=self.client.get(f'/api/hosts/{self.host.pk}/').json()['metrics']['modules']['smart']
+        self.assertEqual(data['rows'],[{'name':'sda','model':'Samsung SSD 860','reallocated':4,'pending':None,'wear':92,'critical':False}])
+        for invalid in ({'name':'sda','wear':101},{'name':'sda','critical':'yes'},{'name':'sda','reallocated':-1}):
+            value={'smart':{'status':'ok','collected_at':1790000000,'rows':[invalid]}}
+            self.assertEqual(self.ingest(modules=value).status_code,400)
+        rows=[{'name':f'sd{chr(97+i)}'} for i in range(17)]
+        self.assertEqual(self.ingest(modules={'smart':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
+
     def test_dockers_endpoint_returns_latest_inventory_by_host(self):
         payload = {'docker': {'status': 'ok', 'collected_at': 1790000000,
                               'rows': [{'id': 'abc123', 'name': 'web',

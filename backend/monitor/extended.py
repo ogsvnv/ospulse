@@ -70,6 +70,8 @@ def clean_modules(value):
         'systemd': ({**dict.fromkeys(('name','load','active','sub'),string),'restarts':number},16),
         'temperatures': ({'name':string,'temp':temperature},32),
         'ssh': ({'name':string,'failed':number},4),
+        'smart': ({'name':string,'model':string,'reallocated':number,'pending':number,
+                   'wear':lambda v:number(v,100),'critical':lambda v:type(v) is bool},16),
     }
     modules={}
     for key,(schema,limit) in schemas.items():

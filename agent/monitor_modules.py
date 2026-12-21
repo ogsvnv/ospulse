@@ -9,12 +9,15 @@ from pathlib import Path
 CONFIG = Path('/etc/ospulse/modules.json')
 DOCKER_SNAPSHOT = Path('/run/ospulse-docker/snapshot.json')
 SSH_SNAPSHOT = Path('/run/ospulse-ssh/snapshot.json')
+SMART_SNAPSHOT = Path('/run/ospulse-smart/snapshot.json')
 HWMON = Path('/sys/class/hwmon')
 THERMAL = Path('/sys/class/thermal')
 UNIT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.@:\\-]{0,119}\.service')
 MAX_SERVICES = 16
 MAX_CONTAINERS = 256
 MAX_SENSORS = 32
+MAX_DISKS = 16
+MODULES = ('docker', 'systemd', 'temperatures', 'ssh', 'smart')
 PERIOD = 30
 
 
@@ -36,18 +39,19 @@ def configuration(path=CONFIG):
         data = read_json(path, 8192)
     except FileNotFoundError:
         data = {}
-    if not isinstance(data, dict) or set(data) - {'docker', 'systemd', 'temperatures', 'ssh'}:
+    if not isinstance(data, dict) or set(data) - set(MODULES):
         raise ValueError('Invalid module config')
     docker = data.get('docker', False)
     units = data.get('systemd', [])
     temperatures = data.get('temperatures', False)
     ssh = data.get('ssh', False)
+    smart = data.get('smart', False)
     if type(docker) is not bool or not isinstance(units, list) or len(units) > MAX_SERVICES \
-            or type(temperatures) is not bool or type(ssh) is not bool:
+            or type(temperatures) is not bool or type(ssh) is not bool or type(smart) is not bool:
         raise ValueError('Invalid module config')
     if any(not isinstance(unit, str) or not UNIT.fullmatch(unit) for unit in units):
         raise ValueError('Invalid service name')
-    return docker, list(dict.fromkeys(units)), temperatures, ssh
+    return docker, list(dict.fromkeys(units)), temperatures, ssh, smart
 
 
 def text(value, limit=128):
@@ -141,6 +145,44 @@ def ssh_metrics(enabled, path=SSH_SNAPSHOT):
         return result('unavailable', reason='snapshot_invalid')
 
 
+def smart_metrics(enabled, path=SMART_SNAPSHOT):
+    """Read aggregated SMART predictors written by the root collector."""
+    if not enabled:
+        return result('disabled')
+    try:
+        data = read_json(path, 65536)
+        if not isinstance(data, dict) or type(data.get('collected_at')) is not int:
+            raise ValueError
+        age = time.time() - data['collected_at']
+        if age < -10 or age > 120:
+            return result('unavailable', reason='snapshot_stale')
+        if data.get('status') != 'ok':
+            return result('unavailable', reason=text(data.get('reason', ''), 64) or 'collector_unavailable')
+        rows = data.get('rows')
+        if not isinstance(rows, list) or len(rows) > MAX_DISKS:
+            raise ValueError
+        clean = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError
+            name = text(row.get('name', ''), 64)
+            if not name:
+                raise ValueError
+            item = {'name': name, 'model': text(row.get('model', ''), 128)}
+            for key in ('reallocated', 'pending'):
+                value = row.get(key)
+                item[key] = value if type(value) is int and 0 <= value <= 10**15 else None
+            wear = row.get('wear')
+            item['wear'] = wear if type(wear) is int and 0 <= wear <= 100 else None
+            item['critical'] = row.get('critical') if type(row.get('critical')) is bool else False
+            clean.append(item)
+        return {'status': 'ok', 'rows': clean, 'reason': '', 'collected_at': data['collected_at']}
+    except FileNotFoundError:
+        return result('unavailable', reason='snapshot_missing')
+    except (OSError, ValueError, TypeError):
+        return result('unavailable', reason='snapshot_invalid')
+
+
 def _read_sensor(path, limit=64):
     try:
         return text(path.read_text(), limit).strip()
@@ -219,7 +261,7 @@ class ModuleMonitor:
     """One daemon worker, bounded subprocess calls, cached results."""
     def __init__(self):
         self._lock = threading.Lock()
-        self._snapshot = {key: result('pending') for key in ('docker', 'systemd', 'temperatures', 'ssh')}
+        self._snapshot = {key: result('pending') for key in MODULES}
         self._stop = threading.Event()
 
     def start(self):
@@ -235,14 +277,15 @@ class ModuleMonitor:
     def _run(self):
         while not self._stop.is_set():
             try:
-                docker, units, temperatures, ssh = configuration()
+                docker, units, temperatures, ssh, smart = configuration()
             except (OSError, ValueError, TypeError):
-                updates = {key: result('error', reason='invalid_config') for key in ('docker', 'systemd', 'temperatures', 'ssh')}
+                updates = {key: result('error', reason='invalid_config') for key in MODULES}
             else:
                 updates = {}
                 for key, collect in [('docker', lambda: docker_metrics(docker)), ('systemd', lambda: service_metrics(units)),
                                      ('temperatures', lambda: temperature_metrics(temperatures)),
-                                     ('ssh', lambda: ssh_metrics(ssh))]:
+                                     ('ssh', lambda: ssh_metrics(ssh)),
+                                     ('smart', lambda: smart_metrics(smart))]:
                     try:
                         updates[key] = collect()
                     except Exception:
