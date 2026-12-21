@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 import psutil
 
 import website_client
+from buffer import MetricBuffer
 from monitor_modules import ModuleMonitor
 
 VERSION = "26.12.12.1"
@@ -78,6 +79,60 @@ def upload(config, metrics):
         if response.status != 200 or payload.get("ok") is not True:
             raise ValueError("Unexpected server response")
         return payload
+
+
+# Only the time-series that belongs in Sample.metrics is buffered; state such as
+# modules, website probes and inventory rides on the live heartbeat instead.
+_BUFFERED_KEYS = ('cpu', 'ram', 'swap', 'disk', 'rx', 'tx', 'uptime', 'load', 'os', 'devices')
+
+
+def sample_payload(metrics):
+    return {key: metrics[key] for key in _BUFFERED_KEYS if key in metrics}
+
+
+def post_buffered(config, samples):
+    req = urllib.request.Request(config["url"] + "/api/ingest/buffered/", json.dumps({'samples': samples}, ensure_ascii=False).encode(),
+                                 {"Authorization": "Bearer " + config["token"], "Content-Type": "application/json"})
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
+        payload = json.load(response)
+        if response.status != 200 or payload.get("ok") is not True:
+            raise ValueError("Unexpected server response")
+        return payload
+
+
+def flush_buffer(config, buffer, batch=100):
+    """Re-send buffered measurements in order; returns how many were acknowledged.
+
+    Never raises: a network failure simply stops the drain and leaves the
+    uncommitted tail in the buffer for the next iteration.
+    """
+    if not buffer.enabled:
+        return 0
+    entries = buffer.plan()
+    if not entries:
+        return 0
+    flushed = 0
+    for start in range(0, len(entries), batch):
+        chunk = entries[start:start + batch]
+        try:
+            post_buffered(config, chunk)
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            break
+        buffer.commit(len(chunk))
+        flushed += len(chunk)
+    if buffer.pending == 0:
+        buffer.clear()
+    return flushed
+
+
+def _buffer_failure(buffer, metrics):
+    """Store a missed measurement and log progress without flooding the journal."""
+    if buffer is None:
+        return
+    if buffer.append(sample_payload(metrics)):
+        pending = buffer.pending
+        if pending == 1 or pending % 60 == 0:
+            print(f"Server unreachable; buffering locally ({pending} pending)", flush=True)
 
 
 def report_command(config, command_id, status, result=None, error=''):
@@ -276,6 +331,9 @@ def run(check=False):
     psutil.cpu_percent()
     monitor = ModuleMonitor()
     monitor.start()
+    # Offline buffer is disabled for --check (single-shot) and degrades to no-op
+    # when its directory is not writable, so the agent behaves as before.
+    buffer = None if check else MetricBuffer(os.getenv("OSPULSE_BUFFER_DIR", "/var/lib/ospulse-agent"))
     website_stop = None if check else website_client.start(config, urllib.request.build_opener(NoRedirect()))
     try:
         while True:
@@ -283,6 +341,9 @@ def run(check=False):
             metrics, old, started = collect(old, started)
             try:
                 mode, hosts = website_client.read_policy()
+                # Drain the offline buffer first so older measurements arrive before
+                # the live one and the server sees them in chronological order.
+                flushed = 0 if buffer is None else flush_buffer(config, buffer)
                 response = upload(config, {**metrics, 'modules': monitor.snapshot(),
                                            'website_probe':'enabled' if website_client.enabled(mode) else 'disabled',
                                            'website_probe_origins':website_client.advertised_origins(mode, hosts),
@@ -304,17 +365,21 @@ def run(check=False):
                     return 0
                 if failed:
                     print("Upload recovered", flush=True)
+                    if flushed:
+                        print(f"Flushed {flushed} buffered measurement(s)", flush=True)
                     failed = False
                 if check:
                     print("HTTPS and host token: OK (sample submitted)")
                     return 0
             except urllib.error.HTTPError as exc:
                 failed = True
+                _buffer_failure(buffer, metrics)
                 print("Upload failed: HTTP", exc.code, flush=True)
                 if check:
                     return 1
             except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
                 failed = True
+                _buffer_failure(buffer, metrics)
                 print("Upload failed:", type(exc).__name__, flush=True)
                 if check:
                     return 1

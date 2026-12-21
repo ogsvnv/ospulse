@@ -1,7 +1,8 @@
 import hashlib
 import ipaddress
 import math
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta, timezone as dt_timezone
 from django.utils import timezone
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -15,6 +16,15 @@ from .availability import observe_ingest
 from .extended import extended, clean_devices
 from .postgres_stats import collect as collect_postgres_stats
 from .versions import valid_agent_version
+
+# Replay window for measurements buffered offline by an agent. Older samples are
+# rejected rather than stored, so a long outage cannot inject arbitrary history.
+BUFFERED_MAX_SAMPLES = 200
+BUFFERED_MAX_DELAY = 7 * 24 * 3600
+BUFFERED_SKEW = 300
+BUFFER_ID = re.compile(r'[0-9a-f]{32}')
+
+
 def summary(h):
     return {'id':h.pk,'name':h.name,'ip_address':h.latest.get('ip_address'),'agent_version':h.agent_version,'command_protocol':h.command_protocol,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest,'inventory':h.inventory}
 @api_view(['GET'])
@@ -166,6 +176,75 @@ def ingest(request):
     return Response({'ok':True, 'commands':[{
         'id':str(command.pk), 'type':command.command_type, 'params':command.params,
     } for command in commands]})
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def buffered_ingest(request):
+    """Replay measurements from an agent's offline buffer.
+
+    Additive and side-effect-free with respect to liveness: it only appends
+    ``Sample`` rows with their original (past) timestamps. It never updates
+    ``Host.latest``/``last_seen``, availability events or command delivery — the
+    live heartbeat right after recovery handles those. Re-sent batches are
+    deduplicated by ``buffer_id``.
+    """
+    auth=request.headers.get('Authorization','')
+    if not auth.startswith('Bearer ') or len(auth)>256: return Response(status=401)
+    h=Host.objects.filter(token_hash=hashlib.sha256(auth[7:].encode()).hexdigest(),token_active=True).first()
+    if not h: return Response(status=401)
+    d=request.data
+    if not isinstance(d,dict): return Response(status=400)
+    samples=d.get('samples')
+    if not isinstance(samples,list) or len(samples)>BUFFERED_MAX_SAMPLES:
+        return Response({'error':'samples'},status=400)
+    now=timezone.now()
+    min_ts=now-timedelta(seconds=BUFFERED_MAX_DELAY)
+    max_ts=now+timedelta(seconds=BUFFERED_SKEW)
+    accepted=duplicates=rejected=0
+    with transaction.atomic():
+        for item in samples:
+            if not isinstance(item,dict):
+                rejected+=1
+                continue
+            sampled_at=item.get('sampled_at')
+            if type(sampled_at) is not int or sampled_at<=0:
+                rejected+=1
+                continue
+            stamp=datetime.fromtimestamp(sampled_at,tz=dt_timezone.utc)
+            if stamp<min_ts or stamp>max_ts:
+                rejected+=1
+                continue
+            metrics={}
+            invalid=False
+            for k in ('cpu','ram','swap','disk','rx','tx','uptime','load'):
+                v=item.get(k)
+                if type(v) not in (int,float) or v<0 or v>1e18 or not math.isfinite(v) or (k in ('cpu','ram','swap','disk') and v>100):
+                    invalid=True
+                    break
+                metrics[k]=v
+            if invalid:
+                rejected+=1
+                continue
+            metrics['os']=str(item.get('os',''))[:128]
+            try:
+                devices=clean_devices(item.get('devices'))
+            except ValueError:
+                rejected+=1
+                continue
+            if devices:
+                metrics['devices']=devices
+            buffer_id=item.get('buffer_id')
+            if buffer_id is not None and not (isinstance(buffer_id,str) and BUFFER_ID.fullmatch(buffer_id)):
+                buffer_id=None
+            if buffer_id and Sample.objects.filter(host=h,buffer_id=buffer_id).exists():
+                duplicates+=1
+                continue
+            sample=Sample.objects.create(host=h,metrics=metrics,buffer_id=buffer_id)
+            Sample.objects.filter(pk=sample.pk).update(timestamp=stamp)
+            accepted+=1
+    return Response({'ok':True,'accepted':accepted,'duplicates':duplicates,'rejected':rejected})
 
 
 @api_view(['GET'])
