@@ -39,6 +39,8 @@ SPECS = {
     'os_updates_available': ('Доступные обновления ОС (счётчик)', '', 1, 0, 300, False, 'info', 'high'),
     'battery_low': ('Низкий заряд батареи', '%', 20, 40, 60, True, 'warning', 'low'),
     'power_lost': ('Потеря внешнего питания (переход на батарею)', '', 1, 0, 30, False, 'warning', 'high'),
+    'docker_container_memory_high': ('Высокое использование памяти контейнером', '%', 90, 80, 300, False, 'warning', 'high'),
+    'postgres_database_large': ('Размер БД мониторинга', 'ГБ', 50, 40, 600, False, 'warning', 'high'),
 }
 WEBSITE_RULES = {'outage':'Сайт недоступен со всех точек','partial':'Частичная недоступность сайта',
                  'point':'Ошибка проверки сайта','source':'Точка проверки недоступна','slow':'Медленный ответ сайта',
@@ -47,6 +49,8 @@ for name,label in WEBSITE_RULES.items():
     severity='critical' if name in ('outage','point','group') else 'warning'
     SPECS['website_'+name]=(label,'',1,0,0,True,severity,'high')
 BINARY = {'website_'+name for name in WEBSITE_RULES} | {'offline', 'interface_down', 'docker_stopped', 'docker_health', 'systemd_failed', 'systemd_inactive', 'module_unavailable', 'disk_smart_critical', 'power_lost'}
+# Server-level rules: evaluated against the monitoring server itself, not host heartbeats.
+SERVER_RULES = {'postgres_database_large'}
 TARGET_REQUIRED = {'interface_down','docker_stopped','systemd_inactive','module_unavailable'}
 
 
@@ -150,6 +154,7 @@ def observations(host, now):
                 health=row.get('health')
                 yield 'docker_health',target,int(health=='unhealthy') if health in ('healthy','unhealthy') else None,at
                 yield 'docker_restarts',target,row.get('restarts'),at
+                yield 'docker_container_memory_high',target,row.get('mem_percent'),at
             elif module=='systemd':
                 state=row.get('active')
                 yield 'systemd_failed',target,int(state=='failed') if state in ('active','failed','inactive','activating','deactivating','reloading') else None,at

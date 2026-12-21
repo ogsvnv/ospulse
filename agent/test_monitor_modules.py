@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import subprocess
 import tempfile
@@ -100,11 +102,22 @@ class ModuleTests(unittest.TestCase):
             self.assertEqual(docker_metrics(True,path)['status'],'unavailable')
             path.write_text(json.dumps({'status':'ok','collected_at':int(time.time())-180,'rows':[]}))
             self.assertEqual(docker_metrics(True,path)['reason'],'snapshot_stale')
-            path.write_text(json.dumps({'status':'ok','collected_at':int(time.time()),'rows':[{'name':'web','state':'running','restarts':0,'secret':'never send'}]}))
+            path.write_text(json.dumps({'status':'ok','collected_at':int(time.time()),'rows':[
+                {'name':'web','state':'running','restarts':0,'secret':'never send',
+                 'cpu_percent':12.5,'mem_usage_bytes':2**20,'mem_limit_bytes':2**30,'mem_percent':0.1,'cpu':'raw never','mem_percent_extra':1},
+                {'name':'old','state':'exited','restarts':0,'cpu_percent':-1,'mem_percent':101}]}))
             value=docker_metrics(True,path)
             self.assertEqual(value['status'],'ok')
             self.assertNotIn('secret',value['rows'][0])
             self.assertEqual(value['rows'][0]['restarts'],0)
+            self.assertEqual(value['rows'][0]['cpu_percent'],12.5)
+            self.assertEqual(value['rows'][0]['mem_usage_bytes'],2**20)
+            self.assertEqual(value['rows'][0]['mem_percent'],0.1)
+            self.assertNotIn('cpu',value['rows'][0])
+            self.assertNotIn('mem_percent_extra',value['rows'][0])
+            # Out-of-bounds stats are dropped, not clamped.
+            self.assertNotIn('cpu_percent',value['rows'][1])
+            self.assertNotIn('mem_percent',value['rows'][1])
 
     @patch('monitor_modules.subprocess.run')
     def test_systemd_timeout_and_only_read(self, run):
@@ -119,16 +132,72 @@ class ModuleTests(unittest.TestCase):
 
     @patch('docker_snapshot.command')
     def test_docker_fixed_format_only(self, command):
-        command.side_effect=['123456789abc\n',json.dumps({'id':'a'*64,'name':'/web','image':'nginx','state':'running','health':None,'started_at':'2026-01-01T00:00:00Z','restarts':0})+'\n']
-        self.assertEqual(docker_snapshot.collect()[0]['name'],'web')
+        command.side_effect=['123456789abc\n',json.dumps({'id':'a'*64,'name':'/web','image':'nginx','state':'running','health':None,'started_at':'2026-01-01T00:00:00Z','restarts':0})+'\n',
+                             json.dumps({'name':'/web','cpu':'1.50%','mem':'12.5MiB / 1GiB','memp':'1.22%'})+'\n']
+        row=docker_snapshot.collect()[0]
+        self.assertEqual(row['name'],'web')
+        self.assertEqual(row['cpu_percent'],1.5)
+        self.assertEqual(row['mem_usage_bytes'],12.5*1024**2)
+        self.assertEqual(row['mem_limit_bytes'],1024**3)
+        self.assertEqual(row['mem_percent'],1.22)
         args=command.call_args.args[0]
-        self.assertEqual(args[:2],['inspect','--type'])
-        self.assertIn('--format',args)
+        self.assertEqual(args[:3],['stats','--no-stream','--format'])
+        self.assertIn('CPUPerc',args[3])
+        for call in command.call_args_list:
+            self.assertNotIn('exec',call.args[0])
+        self.assertEqual(command.call_args_list[0].args[0][:2],['ps','-a'])
+        self.assertEqual(command.call_args_list[1].args[0][:2],['inspect','--type'])
         self.assertNotIn('Env',docker_snapshot.FORMAT)
         self.assertNotIn('Mounts',docker_snapshot.FORMAT)
         self.assertIn('index .State', docker_snapshot.FORMAT)
         self.assertIn('Health', docker_snapshot.FORMAT)
         self.assertNotIn('.State.Health', docker_snapshot.FORMAT)
+
+    def test_docker_size_and_percent_parsers(self):
+        self.assertEqual(docker_snapshot.parse_size('12.5MiB'),int(12.5*1024**2))
+        self.assertEqual(docker_snapshot.parse_size('1GiB'),1024**3)
+        self.assertEqual(docker_snapshot.parse_size('512KiB'),512*1024)
+        self.assertEqual(docker_snapshot.parse_size('0B'),0)
+        self.assertEqual(docker_snapshot.parse_size('100MB'),100*1000**2)
+        self.assertIsNone(docker_snapshot.parse_size(''))
+        self.assertIsNone(docker_snapshot.parse_size('abc'))
+        self.assertIsNone(docker_snapshot.parse_size(None))
+        self.assertIsNone(docker_snapshot.parse_size('-1MiB'))
+        self.assertIsNone(docker_snapshot.parse_size(f'{docker_snapshot.MAX_BYTES+1}GiB'))
+        self.assertEqual(docker_snapshot.parse_percent('1.50%',10**6),1.5)
+        self.assertEqual(docker_snapshot.parse_percent('100%',100),100.0)
+        self.assertIsNone(docker_snapshot.parse_percent('100.1%',100))
+        self.assertIsNone(docker_snapshot.parse_percent('x%',100))
+        self.assertIsNone(docker_snapshot.parse_percent(None,100))
+
+    @patch('docker_snapshot.command')
+    def test_docker_stats_failure_keeps_inventory(self, command):
+        command.side_effect=['000000000abc\n',
+                             json.dumps({'id':'b'*64,'name':'/db','image':'postgres','state':'running','health':'healthy','started_at':'2026-01-01T00:00:00Z','restarts':1})+'\n',
+                             subprocess.CalledProcessError(1,'docker')]
+        err=io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rows=docker_snapshot.collect()
+        self.assertEqual(rows[0]['name'],'db')
+        self.assertNotIn('cpu_percent',rows[0])
+        # The failure is recorded in the node log (stderr of the root service), not raised.
+        self.assertIn('stats unavailable',err.getvalue())
+        command.side_effect=['000000000abc\n',
+                             json.dumps({'id':'b'*64,'name':'/db','image':'postgres','state':'exited','health':None,'started_at':'2026-01-01T00:00:00Z','restarts':1})+'\n']
+        rows=docker_snapshot.collect()
+        self.assertEqual(rows[0]['state'],'exited')
+        self.assertNotIn('cpu_percent',rows[0])
+        # 3 calls for the first collect (ps, inspect, stats), 2 for the second (no running containers).
+        self.assertEqual(command.call_count,5)
+
+    @patch('docker_snapshot.command')
+    def test_docker_stats_malformed_lines_are_skipped(self, command):
+        command.side_effect=['000000000abc\n',
+                             json.dumps({'id':'b'*64,'name':'/db','image':'postgres','state':'running','health':None,'started_at':'2026-01-01T00:00:00Z','restarts':0})+'\n',
+                             'not json\n'+json.dumps({'name':'/db','cpu':'50%','mem':'1GiB / 2GiB','memp':'50%'})+'\n']
+        rows=docker_snapshot.collect()
+        self.assertEqual(rows[0]['cpu_percent'],50.0)
+        self.assertEqual(rows[0]['mem_usage_bytes'],1024**3)
 
     @patch('docker_snapshot.command')
     def test_docker_inventory_is_not_silently_truncated(self, command):

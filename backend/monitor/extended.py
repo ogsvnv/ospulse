@@ -95,7 +95,9 @@ def clean_modules(value):
     if not isinstance(value,dict):
         raise ValueError
     schemas={
-        'docker': ({**dict.fromkeys(('id','name','image','state','health','started_at'),string),'restarts':number},256),
+        'docker': ({**dict.fromkeys(('id','name','image','state','health','started_at'),string),'restarts':number,
+                    'cpu_percent':lambda v:number(v,10**6),'mem_usage_bytes':lambda v:number(v,2**50),
+                    'mem_limit_bytes':lambda v:number(v,2**50),'mem_percent':lambda v:number(v,100)},256),
         'systemd': ({**dict.fromkeys(('name','load','active','sub'),string),'restarts':number},16),
         'temperatures': ({'name':string,'temp':temperature},32),
         'ssh': ({'name':string,'failed':number},4),

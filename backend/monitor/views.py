@@ -13,6 +13,7 @@ from .logs import command_event_message, record_command_event
 from .history import history, PERIODS
 from .availability import observe_ingest
 from .extended import extended, clean_devices
+from .postgres_stats import collect as collect_postgres_stats
 from .versions import valid_agent_version
 def summary(h):
     return {'id':h.pk,'name':h.name,'ip_address':h.latest.get('ip_address'),'agent_version':h.agent_version,'command_protocol':h.command_protocol,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest,'inventory':h.inventory}
@@ -165,6 +166,12 @@ def ingest(request):
     return Response({'ok':True, 'commands':[{
         'id':str(command.pk), 'type':command.command_type, 'params':command.params,
     } for command in commands]})
+
+
+@api_view(['GET'])
+def postgres_stats(request):
+    """Read-only size statistics of the monitoring server's own PostgreSQL database."""
+    return Response(collect_postgres_stats())
 
 
 @api_view(['GET'])
