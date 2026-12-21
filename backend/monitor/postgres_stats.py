@@ -23,7 +23,7 @@ def collect():
             cursor.execute(
                 "SELECT n.nspname || '.' || c.relname, pg_total_relation_size(c.oid)"
                 " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
-                " WHERE c.relkind IN ('r', 'm', 'p') AND n.nspname NOT LIKE 'pg\\_%'"
+                " WHERE c.relkind IN ('r', 'm', 'p') AND n.nspname NOT LIKE 'pg\\_%%'"
                 " AND n.nspname <> 'information_schema'"
                 " ORDER BY 2 DESC LIMIT %s",
                 [MAX_TABLES],
