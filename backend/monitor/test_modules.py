@@ -48,6 +48,17 @@ class ModulesTests(TestCase):
         rows=[{'name':f'sensor{i}','temp':50} for i in range(33)]
         self.assertEqual(self.ingest(modules={'temperatures':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
 
+    def test_ssh_module_counter_is_cleaned_and_bounded(self):
+        payload={'ssh':{'status':'ok','collected_at':1790000000,'rows':[{'name':'ssh','failed':42,'logs':'never'}]}}
+        self.assertEqual(self.ingest(modules=payload).status_code,200)
+        data=self.client.get(f'/api/hosts/{self.host.pk}/').json()['metrics']['modules']['ssh']
+        self.assertEqual(data['rows'],[{'name':'ssh','failed':42}])
+        for invalid in ({'name':'ssh','failed':True},{'name':'ssh','failed':-1},{'name':'ssh','failed':'42'}):
+            value={'ssh':{'status':'ok','collected_at':1790000000,'rows':[invalid]}}
+            self.assertEqual(self.ingest(modules=value).status_code,400)
+        rows=[{'name':f'ssh{i}','failed':1} for i in range(5)]
+        self.assertEqual(self.ingest(modules={'ssh':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
+
     def test_dockers_endpoint_returns_latest_inventory_by_host(self):
         payload = {'docker': {'status': 'ok', 'collected_at': 1790000000,
                               'rows': [{'id': 'abc123', 'name': 'web',

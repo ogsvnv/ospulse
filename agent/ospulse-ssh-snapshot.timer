@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh OSPulse SSH failed-login counter
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=ospulse-ssh-snapshot.service
+
+[Install]
+WantedBy=timers.target

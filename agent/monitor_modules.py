@@ -8,6 +8,7 @@ from pathlib import Path
 
 CONFIG = Path('/etc/ospulse/modules.json')
 DOCKER_SNAPSHOT = Path('/run/ospulse-docker/snapshot.json')
+SSH_SNAPSHOT = Path('/run/ospulse-ssh/snapshot.json')
 HWMON = Path('/sys/class/hwmon')
 THERMAL = Path('/sys/class/thermal')
 UNIT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.@:\\-]{0,119}\.service')
@@ -35,16 +36,18 @@ def configuration(path=CONFIG):
         data = read_json(path, 8192)
     except FileNotFoundError:
         data = {}
-    if not isinstance(data, dict) or set(data) - {'docker', 'systemd', 'temperatures'}:
+    if not isinstance(data, dict) or set(data) - {'docker', 'systemd', 'temperatures', 'ssh'}:
         raise ValueError('Invalid module config')
     docker = data.get('docker', False)
     units = data.get('systemd', [])
     temperatures = data.get('temperatures', False)
-    if type(docker) is not bool or not isinstance(units, list) or len(units) > MAX_SERVICES or type(temperatures) is not bool:
+    ssh = data.get('ssh', False)
+    if type(docker) is not bool or not isinstance(units, list) or len(units) > MAX_SERVICES \
+            or type(temperatures) is not bool or type(ssh) is not bool:
         raise ValueError('Invalid module config')
     if any(not isinstance(unit, str) or not UNIT.fullmatch(unit) for unit in units):
         raise ValueError('Invalid service name')
-    return docker, list(dict.fromkeys(units)), temperatures
+    return docker, list(dict.fromkeys(units)), temperatures, ssh
 
 
 def text(value, limit=128):
@@ -100,6 +103,37 @@ def docker_metrics(enabled, path=DOCKER_SNAPSHOT):
             restarts = row.get('restarts')
             item['restarts'] = restarts if type(restarts) is int and 0 <= restarts <= 10**15 else None
             clean.append(item)
+        return {'status': 'ok', 'rows': clean, 'reason': '', 'collected_at': data['collected_at']}
+    except FileNotFoundError:
+        return result('unavailable', reason='snapshot_missing')
+    except (OSError, ValueError, TypeError):
+        return result('unavailable', reason='snapshot_invalid')
+
+
+def ssh_metrics(enabled, path=SSH_SNAPSHOT):
+    """Read the aggregated failed-login counter written by the root collector."""
+    if not enabled:
+        return result('disabled')
+    try:
+        data = read_json(path, 8192)
+        if not isinstance(data, dict) or type(data.get('collected_at')) is not int:
+            raise ValueError
+        age = time.time() - data['collected_at']
+        if age < -10 or age > 120:
+            return result('unavailable', reason='snapshot_stale')
+        if data.get('status') != 'ok':
+            return result('unavailable', reason='collector_unavailable')
+        rows = data.get('rows')
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 4:
+            raise ValueError
+        clean = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError
+            failed = row.get('failed')
+            if type(failed) is not int or not 0 <= failed <= 10**15:
+                raise ValueError
+            clean.append({'name': text(row.get('name', ''), 128) or 'ssh', 'failed': failed})
         return {'status': 'ok', 'rows': clean, 'reason': '', 'collected_at': data['collected_at']}
     except FileNotFoundError:
         return result('unavailable', reason='snapshot_missing')
@@ -185,7 +219,7 @@ class ModuleMonitor:
     """One daemon worker, bounded subprocess calls, cached results."""
     def __init__(self):
         self._lock = threading.Lock()
-        self._snapshot = {key: result('pending') for key in ('docker', 'systemd', 'temperatures')}
+        self._snapshot = {key: result('pending') for key in ('docker', 'systemd', 'temperatures', 'ssh')}
         self._stop = threading.Event()
 
     def start(self):
@@ -201,13 +235,14 @@ class ModuleMonitor:
     def _run(self):
         while not self._stop.is_set():
             try:
-                docker, units, temperatures = configuration()
+                docker, units, temperatures, ssh = configuration()
             except (OSError, ValueError, TypeError):
-                updates = {key: result('error', reason='invalid_config') for key in ('docker', 'systemd', 'temperatures')}
+                updates = {key: result('error', reason='invalid_config') for key in ('docker', 'systemd', 'temperatures', 'ssh')}
             else:
                 updates = {}
                 for key, collect in [('docker', lambda: docker_metrics(docker)), ('systemd', lambda: service_metrics(units)),
-                                     ('temperatures', lambda: temperature_metrics(temperatures))]:
+                                     ('temperatures', lambda: temperature_metrics(temperatures)),
+                                     ('ssh', lambda: ssh_metrics(ssh))]:
                     try:
                         updates[key] = collect()
                     except Exception:
