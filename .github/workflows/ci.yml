@@ -13,6 +13,7 @@ jobs:
       - run: python scripts/check-version.py
         env:
           OSPULSE_PREVIOUS_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - run: python scripts/test-check-version.py
       - run: pip install -r backend/requirements.txt -r agent/requirements.txt
       - run: python backend/manage.py test monitor
         env:
