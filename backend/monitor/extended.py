@@ -1,4 +1,9 @@
 import math
+import re
+
+DEVICE_KEY = re.compile(r'^(disk|iface):[A-Za-z0-9._-]{1,64}$')
+DEVICE_FIELDS = {'disk': ('r', 'w', 'rb', 'wb'), 'iface': ('rx', 'tx', 'err')}
+MAX_DEVICES = 96
 
 def number(value, maximum=1e18):
     return type(value) in (int,float) and 0 <= value <= maximum and math.isfinite(value)
@@ -21,6 +26,30 @@ def clean_list(value, schema, limit):
     if not isinstance(value,list) or len(value)>limit:
         raise ValueError
     return [clean_object(row,schema) for row in value]
+
+def clean_devices(value):
+    """Per-device rates stored in Sample.metrics and rolled up with the existing
+    retention policy. Cardinality is capped; unknown devices or fields are rejected."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > MAX_DEVICES:
+        raise ValueError
+    cleaned = {}
+    for key, row in value.items():
+        if not isinstance(key, str) or not DEVICE_KEY.fullmatch(key) or not isinstance(row, dict):
+            raise ValueError
+        fields = DEVICE_FIELDS[key.split(':', 1)[0]]
+        cleaned_row = {}
+        for field in fields:
+            item = row.get(field)
+            if not number(item, 1e12):
+                raise ValueError
+            cleaned_row[field] = item
+        if len(cleaned_row) != len(row):
+            raise ValueError
+        cleaned[key] = cleaned_row
+    return cleaned
+
 
 def extended(data):
     inventory_schema={**dict.fromkeys(('cpu_model','distribution','kernel','architecture'),string),

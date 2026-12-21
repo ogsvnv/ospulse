@@ -1,7 +1,7 @@
 <script lang="ts">
     import {chartSegments,percent,speed} from './monitoring.js';
-    let {data,metric,title,unit='%',color='var(--chart)'}=$props();
-    let segments=$derived(chartSegments(data?.points??[],metric,data?.step??10));
+    let {data,metric,title,unit='%',color='var(--chart)',device=undefined}=$props();
+    let segments=$derived(chartSegments(data?.points??[],metric,data?.step??10,device));
     let points=$derived(segments.flat());
     let maximum=$derived(unit==='%'?100:Math.max(1,...points.map(p=>p.stats.max)));
     let start=$derived(Date.parse(data?.start??''));

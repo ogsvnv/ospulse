@@ -189,9 +189,66 @@ def interface_metrics(previous,current,elapsed):
     return rows
 
 
+MAX_DISK_DEVICES = 32
+MAX_INTERFACE_DEVICES = 64
+
+
+def disk_counters():
+    try:
+        return psutil.disk_io_counters(perdisk=True) or {}
+    except (OSError, ValueError, psutil.Error):
+        return {}
+
+
+def device_metrics(previous_disks, current_disks, previous_interfaces, current_interfaces, elapsed):
+    """Per-device rates for history: disks (IOPS/throughput) and interfaces
+    (throughput/errors). Cardinality is capped per node; counters that wrap or
+    disappear yield no row instead of invented values. Disk error counters are
+    not exposed by psutil; disk health errors are covered by the SMART module."""
+    devices = {}
+    for name, counters in sorted(current_disks.items())[:MAX_DISK_DEVICES]:
+        old = previous_disks.get(name)
+        if old is None:
+            continue
+        values = {}
+        complete = True
+        for key, field in (('r', 'read_count'), ('w', 'write_count'),
+                           ('rb', 'read_bytes'), ('wb', 'write_bytes')):
+            value = getattr(counters, field, None)
+            previous_value = getattr(old, field, None)
+            if not isinstance(value, int) or not isinstance(previous_value, int) or value < previous_value:
+                complete = False
+                break
+            values[key] = max(0, value - previous_value) / elapsed
+        if not complete:
+            continue
+        devices['disk:' + name[:64]] = values
+    for name, counters in sorted(current_interfaces.items())[:MAX_INTERFACE_DEVICES]:
+        old = previous_interfaces.get(name)
+        if old is None:
+            continue
+        values = {}
+        complete = True
+        for key, fields in (('rx', ('bytes_recv',)), ('tx', ('bytes_sent',)), ('err', ('errin', 'errout'))):
+            total = 0
+            for field in fields:
+                value = getattr(counters, field)
+                if value < getattr(old, field):
+                    complete = False
+                    break
+                total += value - getattr(old, field)
+            if not complete:
+                break
+            values[key] = total / elapsed
+        if not complete:
+            continue
+        devices['iface:' + name[:64]] = values
+    return devices
+
+
 def collect(old, started):
     now = time.monotonic()
-    previous, previous_interfaces = old
+    previous, previous_interfaces, previous_disks = old
     net = psutil.net_io_counters()
     interfaces = psutil.net_io_counters(pernic=True,nowrap=False)
     elapsed = max(now - started, 0.001)
@@ -207,12 +264,14 @@ def collect(old, started):
         pass
     metrics['disks']=disk_metrics()
     metrics['interfaces']=interface_metrics(previous_interfaces,interfaces,elapsed)
-    return metrics, (net,interfaces), now
+    disks=disk_counters()
+    metrics['devices']=device_metrics(previous_disks,disks,previous_interfaces,interfaces,elapsed)
+    return metrics, (net,interfaces,disks), now
 
 
 def run(check=False):
     config = validate_config(json.loads(Path(os.getenv("OSPULSE_CONFIG", "/etc/ospulse/agent.json")).read_text()))
-    old, started = (psutil.net_io_counters(),psutil.net_io_counters(pernic=True,nowrap=False)), time.monotonic()
+    old, started = (psutil.net_io_counters(),psutil.net_io_counters(pernic=True,nowrap=False),disk_counters()), time.monotonic()
     failed = False
     psutil.cpu_percent()
     monitor = ModuleMonitor()

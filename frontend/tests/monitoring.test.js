@@ -13,6 +13,15 @@ test('chart preserves gaps',()=>{
     const result=chartSegments([point(0,0),point(10,20),point(30,40),point(40,null),point(50,50)],'cpu',10);
     assert.deepEqual(result.map(s=>s.map(p=>p.value)),[[0,20],[40],[50]]);
 });
+test('device charts read per-device series and tolerate missing devices',()=>{
+    const point=(sec,devices)=>({time:new Date(sec*1000).toISOString(),metrics:{cpu:{avg:1}},devices});
+    const points=[point(0,{'disk:sda':{rb:{avg:100}}}),point(10),point(20,{'disk:sda':{rb:{avg:300}},'iface:eth0':{rx:{avg:7}}})];
+    assert.deepEqual(chartSegments(points,'rb',10,'disk:sda').map(s=>s.map(p=>p.value)),[[100],[300]]);
+    assert.deepEqual(chartSegments(points,'rx',10,'iface:eth0').map(s=>s.map(p=>p.value)),[[7]]);
+    assert.deepEqual(chartSegments(points,'rb',10,'disk:missing'),[]);
+    // Legacy points without a devices field keep working for metric charts.
+    assert.deepEqual(chartSegments([point(0,undefined)],'cpu',10).map(s=>s.length),[1]);
+});
 
 test('polling pauses while the document is hidden and resumes on visibility', async () => {
     const listeners = new Map();

@@ -63,11 +63,13 @@ export function uptime(v){
     return Math.floor(m/1440)+' дн. '+Math.floor(m%1440/60)+' ч. '+m%60+' мин.';
 }
 export function statusLabel(host){return host.status==='waiting'||!host.last_seen?'Ожидает':host.online?'Online':'Offline'}
-export function chartSegments(points,key,step){
+export function chartSegments(points,key,step,device){
     const result=[];
     let segment=[],previous=null;
     for(const point of points){
-        const t=Date.parse(point.time), value=point.metrics?.[key]?.avg;
+        const t=Date.parse(point.time);
+        const stats=device?(point.devices?.[device]?.[key]):point.metrics?.[key];
+        const value=stats?.avg;
         if(!finite(t)||!finite(value)){
             if(segment.length)result.push(segment);
             segment=[];previous=null;continue;
@@ -76,7 +78,7 @@ export function chartSegments(points,key,step){
             if(segment.length)result.push(segment);
             segment=[];
         }
-        segment.push({t,value,stats:point.metrics[key]});previous=t;
+        segment.push({t,value,stats});previous=t;
     }
     if(segment.length)result.push(segment);
     return result;
