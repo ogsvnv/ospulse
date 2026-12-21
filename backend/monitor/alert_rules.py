@@ -36,6 +36,7 @@ SPECS = {
     'disk_pending': ('Секторы в ожидании переназначения (счётчик)', '', 1, 0, 60, False, 'warning', 'high'),
     'disk_wear_low': ('Износ накопителя', '%', 10, 15, 60, False, 'warning', 'low'),
     'disk_smart_critical': ('Критический статус SMART накопителя', '', 1, 0, 30, False, 'critical', 'high'),
+    'os_updates_available': ('Доступные обновления ОС (счётчик)', '', 1, 0, 300, False, 'info', 'high'),
 }
 WEBSITE_RULES = {'outage':'Сайт недоступен со всех точек','partial':'Частичная недоступность сайта',
                  'point':'Ошибка проверки сайта','source':'Точка проверки недоступна','slow':'Медленный ответ сайта',
@@ -162,6 +163,8 @@ def observations(host, now):
                 yield 'disk_wear_low',target,row.get('wear'),at
                 critical=row.get('critical')
                 yield 'disk_smart_critical',target,int(critical) if type(critical) is bool else None,at
+            elif module=='updates':
+                yield 'os_updates_available',target,row.get('count'),at
 
 
 def classify(key, rule, value):

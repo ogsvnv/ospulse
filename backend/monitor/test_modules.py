@@ -71,6 +71,19 @@ class ModulesTests(TestCase):
         rows=[{'name':f'sd{chr(97+i)}'} for i in range(17)]
         self.assertEqual(self.ingest(modules={'smart':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
 
+    def test_updates_module_counter_is_cleaned_and_bounded(self):
+        payload={'updates':{'status':'ok','collected_at':1790000000,'rows':[{'name':'updates','count':7,'packages':'never'}]}}
+        self.assertEqual(self.ingest(modules=payload).status_code,200)
+        data=self.client.get(f'/api/hosts/{self.host.pk}/').json()['metrics']['modules']['updates']
+        self.assertEqual(data['rows'],[{'name':'updates','count':7}])
+        # Zero updates is a valid state; missing/invalid data must not become zero.
+        self.assertEqual(self.ingest(modules={'updates':{'status':'ok','collected_at':1790000000,'rows':[{'name':'updates','count':0}]}}).status_code,200)
+        for invalid in ({'name':'updates','count':True},{'name':'updates','count':-1},{'name':'updates','count':'7'},{'name':'updates','count':10**7}):
+            value={'updates':{'status':'ok','collected_at':1790000000,'rows':[invalid]}}
+            self.assertEqual(self.ingest(modules=value).status_code,400)
+        rows=[{'name':f'updates{i}','count':1} for i in range(2)]
+        self.assertEqual(self.ingest(modules={'updates':{'status':'ok','collected_at':1790000000,'rows':rows}}).status_code,400)
+
     def test_dockers_endpoint_returns_latest_inventory_by_host(self):
         payload = {'docker': {'status': 'ok', 'collected_at': 1790000000,
                               'rows': [{'id': 'abc123', 'name': 'web',

@@ -101,6 +101,7 @@ def clean_modules(value):
         'ssh': ({'name':string,'failed':number},4),
         'smart': ({'name':string,'model':string,'reallocated':number,'pending':number,
                    'wear':lambda v:number(v,100),'critical':lambda v:type(v) is bool},16),
+        'updates': ({'name':string,'count':lambda v:number(v,10**6)},1),
     }
     modules={}
     for key,(schema,limit) in schemas.items():
