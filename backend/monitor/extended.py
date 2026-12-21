@@ -69,6 +69,7 @@ def clean_modules(value):
         'docker': ({**dict.fromkeys(('id','name','image','state','health','started_at'),string),'restarts':number},256),
         'systemd': ({**dict.fromkeys(('name','load','active','sub'),string),'restarts':number},16),
         'temperatures': ({'name':string,'temp':temperature},32),
+        'ssh': ({'name':string,'failed':number},4),
     }
     modules={}
     for key,(schema,limit) in schemas.items():

@@ -115,14 +115,15 @@ configure_website_probe(){
  "$app/venv/bin/python" "$app/website_client.py" "$hosts"
 }
 configure_modules(){
- local docker=false units old_units temps=false
+ local docker=false units old_units temps=false ssh=false
  old_units=$( "$app/venv/bin/python" -c 'from pathlib import Path; import sys; sys.path.insert(0,"/opt/ospulse-agent"); from monitor_modules import configuration; print(" ".join(configuration()[1]))' 2>/dev/null || true )
  if confirm 'Включить мониторинг Docker? Для сбора потребуется отдельно включить локальный root-таймер.'; then docker=true; fi
  units=$(ask 'Службы systemd через пробел (введите - для отключения)' "$old_units") || return 1
  # Use explicit "-" to clear an existing list in text mode.
  [[ "$units" != "-" ]] || units=''
  if confirm 'Включить мониторинг температур CPU и накопителей (чтение hwmon/sysfs, привилегии не расширяются)?'; then temps=true; fi
- "$app/venv/bin/python" - "$docker" "$units" "$temps" <<'PYMODULE'
+ if confirm 'Включить счётчик неудачных попыток входа SSH? Для сбора потребуется отдельно включить локальный root-таймер.'; then ssh=true; fi
+ "$app/venv/bin/python" - "$docker" "$units" "$temps" "$ssh" <<'PYMODULE'
 import json,sys,os,tempfile,grp
 from pathlib import Path
 sys.path.insert(0,"/opt/ospulse-agent")
@@ -133,7 +134,7 @@ if len(units)>MAX_SERVICES or any(not UNIT.fullmatch(u) for u in units):
 path=Path("/etc/ospulse/modules.json")
 fd,tmp=tempfile.mkstemp(dir=path.parent)
 try:
-    with os.fdopen(fd,"w") as f: json.dump({"docker":sys.argv[1]=="true","systemd":units,"temperatures":sys.argv[3]=="true"},f); f.write("\n")
+    with os.fdopen(fd,"w") as f: json.dump({"docker":sys.argv[1]=="true","systemd":units,"temperatures":sys.argv[3]=="true","ssh":sys.argv[4]=="true"},f); f.write("\n")
     os.chown(tmp,0,grp.getgrnam("ospulse").gr_gid)
     os.chmod(tmp,0o640)
     os.replace(tmp,path)
@@ -144,6 +145,11 @@ PYMODULE
   echo 'Для активации Docker выполните отдельно: sudo systemctl enable --now ospulse-docker-snapshot.timer'
  else
   echo 'Если root-таймер ранее включался: sudo systemctl disable --now ospulse-docker-snapshot.timer'
+ fi
+ if [[ "$ssh" == true ]]; then
+  echo 'Для активации счётчика SSH выполните отдельно: sudo systemctl enable --now ospulse-ssh-snapshot.timer'
+ else
+  echo 'Если root-таймер SSH ранее включался: sudo systemctl disable --now ospulse-ssh-snapshot.timer'
  fi
  echo 'Настройки модулей применяются автоматически.'
 }
@@ -193,6 +199,11 @@ uninstall(){
    systemctl disable --now ospulse-docker-snapshot.timer
    systemctl stop ospulse-docker-snapshot.service
    rm -f /etc/systemd/system/ospulse-docker-snapshot.timer /etc/systemd/system/ospulse-docker-snapshot.service
+  fi
+  if [[ -f /etc/systemd/system/ospulse-ssh-snapshot.timer ]]; then
+   systemctl disable --now ospulse-ssh-snapshot.timer
+   systemctl stop ospulse-ssh-snapshot.service
+   rm -f /etc/systemd/system/ospulse-ssh-snapshot.timer /etc/systemd/system/ospulse-ssh-snapshot.service
   fi
   rm -f "/etc/systemd/system/$unit"
   systemctl daemon-reload

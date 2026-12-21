@@ -96,11 +96,13 @@ class AlertsTests(TestCase):
             {'name':'eth0','up':False,'rx':12500000,'tx':10,'errors_in':101,'errors_out':102}],
             modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6}]},
                      'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]},
-                     'temperatures':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'coretemp/Package Id 0','temp':85}]}})
+                     'temperatures':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'coretemp/Package Id 0','temp':85}]},
+                     'ssh':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'ssh','failed':75}]}})
         rows=list(observations(self.host,self.now))
         self.assertEqual({row[0] for row in rows},{key for key in SPECS if not key.startswith('website_')})
         self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
         self.assertIn(('temperature_high','coretemp/Package Id 0',85,self.now),rows)
+        self.assertIn(('ssh_failed_logins','ssh',75,self.now),rows)
         for key,rule in defaults().items():
             self.assertEqual(classify(key,rule,rule['threshold']),'bad')
             self.assertEqual(classify(key,rule,rule['recovery']),'good')

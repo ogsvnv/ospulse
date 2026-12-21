@@ -5,7 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from monitor_modules import configuration, docker_metrics, service_metrics, temperature_metrics, ModuleMonitor
+from monitor_modules import configuration, docker_metrics, service_metrics, temperature_metrics, ssh_metrics, ModuleMonitor
 import docker_snapshot
 
 
@@ -37,16 +37,16 @@ class ModuleTests(unittest.TestCase):
     def test_local_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'modules.json'
-            self.assertEqual(configuration(path),(False,[],False))
+            self.assertEqual(configuration(path),(False,[],False,False))
             path.write_text(json.dumps({'docker':True,'systemd':['nginx.service','nginx.service']}))
-            self.assertEqual(configuration(path),(True,['nginx.service'],False))
-            path.write_text(json.dumps({'docker':False,'systemd':[],'temperatures':True}))
-            self.assertEqual(configuration(path),(False,[],True))
+            self.assertEqual(configuration(path),(True,['nginx.service'],False,False))
+            path.write_text(json.dumps({'docker':False,'systemd':[],'temperatures':True,'ssh':True}))
+            self.assertEqual(configuration(path),(False,[],True,True))
             for invalid in ('--help.service','ssh.service;id','../x.service','nginx'):
                 path.write_text(json.dumps({'systemd':[invalid]}))
                 with self.assertRaises(ValueError):
                     configuration(path)
-            for invalid in ({'temperatures':'yes'},{'temperatures':1},{'unknown':True}):
+            for invalid in ({'temperatures':'yes'},{'temperatures':1},{'ssh':0},{'ssh':'true'},{'unknown':True}):
                 path.write_text(json.dumps(invalid))
                 with self.assertRaises(ValueError):
                     configuration(path)
@@ -136,9 +136,28 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(args[:2], ['ps', '-a'])
         self.assertNotIn('--last', args)
 
+    def test_ssh_metrics_snapshot_states(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'snapshot.json'
+            self.assertEqual(ssh_metrics(False,path)['status'],'disabled')
+            self.assertEqual(ssh_metrics(True,path)['status'],'unavailable')
+            self.assertEqual(ssh_metrics(True,path)['reason'],'snapshot_missing')
+            path.write_text(json.dumps({'status':'ok','collected_at':int(time.time())-180,'rows':[{'name':'ssh','failed':5}]}))
+            self.assertEqual(ssh_metrics(True,path)['reason'],'snapshot_stale')
+            path.write_text(json.dumps({'status':'unavailable','collected_at':int(time.time()),'rows':[]}))
+            self.assertEqual(ssh_metrics(True,path)['reason'],'collector_unavailable')
+            path.write_text(json.dumps({'status':'ok','collected_at':int(time.time()),'rows':[{'name':'ssh','failed':42,'secret':'never'}]}))
+            value=ssh_metrics(True,path)
+            self.assertEqual(value['status'],'ok')
+            self.assertEqual(value['rows'],[{'name':'ssh','failed':42}])
+            for invalid in ({'name':'ssh','failed':True},{'name':'ssh','failed':-1},{'name':'ssh','failed':'5'}):
+                path.write_text(json.dumps({'status':'ok','collected_at':int(time.time()),'rows':[invalid]}))
+                self.assertEqual(ssh_metrics(True,path)['reason'],'snapshot_invalid')
+
     def test_initial_snapshot(self):
         monitor=ModuleMonitor()
         self.assertEqual(monitor.snapshot()['docker']['status'],'pending')
         self.assertEqual(monitor.snapshot()['temperatures']['status'],'pending')
-        self.assertEqual(sorted(monitor.snapshot()),['docker','systemd','temperatures'])
+        self.assertEqual(monitor.snapshot()['ssh']['status'],'pending')
+        self.assertEqual(sorted(monitor.snapshot()),['docker','ssh','systemd','temperatures'])
         monitor.close()

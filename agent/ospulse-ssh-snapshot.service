@@ -1,0 +1,19 @@
+[Unit]
+Description=OSPulse SSH failed-login counter snapshot
+After=network.target
+
+[Service]
+Type=oneshot
+User=root
+Group=ospulse
+RuntimeDirectory=ospulse-ssh
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/ospulse-agent/ssh_snapshot.py
+TimeoutStartSec=25
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+UMask=0027

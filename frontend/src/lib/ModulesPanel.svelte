@@ -2,8 +2,8 @@
     import {moduleStatus,containerUptime} from './module-status.js';
     import {probePolicies, labels} from './sites.js';
     let {modules,online,focusKey='',websiteProbe=null,websitePolicy=null}=$props();
-    const names=['docker','systemd','temperatures'];
-    const titles:any={docker:'Docker-контейнеры',systemd:'Службы systemd',temperatures:'Температуры'};
+    const names=['docker','systemd','temperatures','ssh'];
+    const titles:any={docker:'Docker-контейнеры',systemd:'Службы systemd',temperatures:'Температуры',ssh:'Неудачные попытки SSH'};
     function label(value:any){return value===null||value===undefined||value===''?'—':value}
     function tempClass(temp:any){return typeof temp!=='number'?'muted':temp>=80?'offline':temp>=70?'warn':'online'}
 </script>
@@ -26,6 +26,7 @@
                     <div class="entry" class:focus={focusKey===(name==='docker'?row.id:row.name)}>
                         <div><strong>{label(row.name)}</strong>
                             {#if name==='docker'}<small>{label(row.image)}</small>{/if}
+                            {#if name==='ssh'}<small>С момента загрузки узла; сырые логи и адреса не передаются</small>{/if}
                         </div>
                         {#if name==='docker'}
                             <span class={row.state==='running'?'online':row.state==='exited'||row.state==='dead'?'offline':'muted'}>{label(row.state)}</span>
@@ -33,6 +34,8 @@
                             <span>Uptime: {containerUptime(row.started_at,row.state,module.collected_at)}</span>
                         {:else if name==='temperatures'}
                             <span class={tempClass(row.temp)}>{typeof row.temp==='number'?row.temp+' °C':'—'}</span>
+                        {:else if name==='ssh'}
+                            <span>Неудачных попыток: {label(row.failed)}</span>
                         {:else}
                             <span class={row.active==='active'?'online':row.active==='failed'?'offline':'muted'}>{label(row.active)} / {label(row.sub)}</span>
                             <span>Load: {label(row.load)}</span>
