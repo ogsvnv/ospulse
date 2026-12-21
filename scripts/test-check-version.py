@@ -55,13 +55,13 @@ class CheckVersionTests(unittest.TestCase):
             ["git", *args], cwd=self.repo, text=True
         ).strip()
 
-    def run_check(self, previous=None):
+    def run_check(self, previous=None, *extra_args):
         env = dict(os.environ)
         env.pop("OSPULSE_PREVIOUS_REF", None)
         if previous is not None:
             env["OSPULSE_PREVIOUS_REF"] = previous
         return subprocess.run(
-            [sys.executable, "scripts/check-version.py"],
+            [sys.executable, "scripts/check-version.py", *extra_args],
             cwd=self.repo,
             env=env,
             capture_output=True,
@@ -106,6 +106,25 @@ class CheckVersionTests(unittest.TestCase):
         self.git("commit", "-qm", "rewrite", "--allow-empty")
         ref = self.git("rev-parse", "HEAD")
         result = self.run_check(ref)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_check_tags_passes_when_every_tag_has_section(self):
+        self.git("tag", "v" + VERSION)
+        result = self.run_check(None, "--check-tags")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("have CHANGELOG sections", result.stdout)
+
+    def test_check_tags_fails_for_tag_without_section(self):
+        self.git("tag", "v26.12.20.1")
+        result = self.run_check(None, "--check-tags")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("v26.12.20.1", result.stderr)
+        self.assertIn("CHANGELOG section", result.stderr)
+
+    def test_check_tags_ignores_non_calver_tags(self):
+        self.git("tag", "v" + VERSION)
+        self.git("tag", "vpre-calver-experiment")
+        result = self.run_check(None, "--check-tags")
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
