@@ -118,6 +118,7 @@ class AlertsTests(TestCase):
         self.host.inventory={'logical_cores':4}
         self.host.latest.update(disks=[{'mount':'/data','percent':95,'free':2**30}],interfaces=[
             {'name':'eth0','up':False,'rx':12500000,'tx':10,'errors_in':101,'errors_out':102}],
+            devices={'disk:sda':{'r':2,'w':1,'rb':4096,'wb':2048},'iface:eth0':{'rx':1024,'tx':512,'err':3}},
             modules={'docker':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'web','state':'exited','health':'unhealthy','restarts':6}]},
                      'systemd':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'nginx.service','active':'failed','restarts':9}]},
                      'temperatures':{'status':'ok','collected_at':int(self.now.timestamp()),'rows':[{'name':'coretemp/Package Id 0','temp':85}]},
@@ -130,6 +131,7 @@ class AlertsTests(TestCase):
         self.assertIn(('interface_rx','eth0',100.0,self.now),rows)
         self.assertIn(('temperature_high','coretemp/Package Id 0',85,self.now),rows)
         self.assertIn(('ssh_failed_logins','ssh',75,self.now),rows)
+        self.assertIn(('interface_errors','iface:eth0',3,self.now),rows)
         self.assertIn(('disk_reallocated','sda',3,self.now),rows)
         self.assertIn(('disk_pending','sda',1,self.now),rows)
         self.assertIn(('disk_wear_low','sda',8,self.now),rows)

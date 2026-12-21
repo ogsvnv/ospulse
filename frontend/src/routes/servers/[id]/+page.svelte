@@ -14,8 +14,19 @@
     let loadedPeriod=$state('');
     let csrf=$state(''), canDelete=$state(false), deleting=$state(false), deleteError=$state('');
     let commands=$state<any[]>([]), commandType=$state('REFRESH_INVENTORY'), commandBusy=$state(false), commandError=$state('');
-    const tabs=['Обзор','Ресурсы','Сеть','Диски','Модули','Доступность','Сайты','Инструменты'];
+    let deviceKey=$state('');
+    const tabs=['Обзор','Ресурсы','Сеть','Диски','Устройства','Модули','Доступность','Сайты','Инструменты'];
     const charts=[['cpu','CPU','%'],['ram','RAM','%'],['swap','Swap','%'],['disk','Диск /','%'],['load','Load Average',''],['rx','Входящий трафик','Мбит/с'],['tx','Исходящий трафик','Мбит/с']];
+    const deviceFields={
+        disk:[['rb','Чтение','Мбит/с'],['wb','Запись','Мбит/с'],['r','Операции чтения, /с',''],['w','Операции записи, /с','']],
+        iface:[['rx','Входящий трафик','Мбит/с'],['tx','Исходящий трафик','Мбит/с'],['err','Ошибки, в секунду','']]
+    };
+    const deviceKeys=$derived(Object.keys(host?.metrics?.devices??{}).sort());
+    const rate=(value:any)=>typeof value==='number'?value.toFixed(2):'—';
+    $effect(()=>{
+        if(deviceKey&&!deviceKeys.includes(deviceKey))deviceKey='';
+        if(!deviceKey&&deviceKeys.length)deviceKey=deviceKeys[0];
+    });
     async function get(url:string){
         const response=await fetch(url,{cache:'no-store'});
         if(response.status===401||response.status===403){redirectToLogin();throw Error('Сессия истекла')}
@@ -149,19 +160,48 @@
             <section class="card"><h2>Локальные файловые системы</h2>{#if !host.metrics.disks?.length}<p class="muted">Нет данных от агента.</p>{/if}
             {#each host.metrics.disks??[] as disk}<div class="item"><strong>{disk.mount??'—'}</strong><span>{disk.device??'—'} · {disk.fstype??'—'}</span><span>{bytes(disk.used)} / {bytes(disk.total)} · {percent(disk.percent)}</span><small>Свободно: {bytes(disk.free)}</small></div>{/each}</section>
         {/if}
+        {#if tab==='Устройства'}
+            <section class="card"><h2>Устройства</h2>{#if !deviceKeys.length}<p class="muted">Нет данных от агента: история по устройствам требует обновлённого агента.</p>{/if}
+            {#each deviceKeys as key}
+                {@const row=host.metrics.devices[key]??{}}
+                <div class="item"><strong>{key}</strong>
+                    {#if key.startsWith('disk:')}
+                        <span>IOPS: чтение {rate(row.r)} · запись {rate(row.w)}</span>
+                        <span>Скорость: ↓ {speed(row.rb)} · ↑ {speed(row.wb)}</span>
+                    {:else}
+                        <span>Скорость: ↓ {speed(row.rx)} · ↑ {speed(row.tx)}</span>
+                        <span>Ошибки: {rate(row.err)} в секунду</span>
+                    {/if}
+                </div>
+            {/each}</section>
+        {/if}
         <div class="period"><strong>Период</strong>{#each periods as [value,label]}<button class:active={period===value} onclick={()=>selectPeriod(value)}>{label}</button>{/each}</div>
         {#if loadedPeriod!==period}<p class="muted" role="status">Загрузка истории за выбранный период…</p>{/if}
         {#if graph&&loadedPeriod===period}
-            <div class="grid">
-                {#each charts.filter(c=>tab==='Сеть'?['rx','tx'].includes(c[0]):tab==='Диски'?c[0]==='disk':tab==='Ресурсы'?['cpu','ram','swap','load'].includes(c[0]):true) as [key,title,unit]}
-                    <MetricChart data={graph} metric={key} {title} {unit}/>
-                {/each}
-            </div>
+            {#if tab==='Устройства'}
+                {#if deviceKeys.length}
+                    <div class="card device-picker"><label for="device-select">Устройство для графика</label>
+                        <select id="device-select" bind:value={deviceKey}>{#each deviceKeys as key}<option value={key}>{key}</option>{/each}</select>
+                    </div>
+                    <div class="grid">
+                        {#each (deviceKey.startsWith('disk:')?deviceFields.disk:deviceFields.iface) as [field,title,unit]}
+                            <MetricChart data={graph} metric={field} device={deviceKey} {title} {unit}/>
+                        {/each}
+                    </div>
+                {/if}
+            {:else}
+                <div class="grid">
+                    {#each charts.filter(c=>tab==='Сеть'?['rx','tx'].includes(c[0]):tab==='Диски'?c[0]==='disk':tab==='Ресурсы'?['cpu','ram','swap','load'].includes(c[0]):true) as [key,title,unit]}
+                        <MetricChart data={graph} metric={key} {title} {unit}/>
+                    {/each}
+                </div>
+            {/if}
         {/if}
     {/if}
 {/if}
 <style>
  .command-panel{margin-top:14px}.command-form{display:flex;gap:8px;flex-wrap:wrap}.command-form select{min-width:220px}.command-history{margin:16px 0}.secondary{background:var(--surface-raised);border:1px solid var(--line)}
+ .device-picker{margin:0 0 14px;padding:14px}.device-picker label{display:block;margin-bottom:6px;color:var(--muted);font-size:13px}.device-picker select{max-width:100%}
  .danger{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger)}.delete-host{margin:8px 0 12px}.delete-host:disabled{opacity:.55;cursor:not-allowed}
  .node-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.node-title h1{margin:0}nav,.period{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center}.active{background:var(--primary);color:var(--on-primary)}.inventory{margin:12px 0}.inventory h3{margin-top:0}.item{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.item>*{min-width:0}.item small{color:var(--muted)}.card{overflow-wrap:anywhere}
 </style>

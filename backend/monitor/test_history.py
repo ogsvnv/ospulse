@@ -56,6 +56,41 @@ class HistoryTests(TestCase):
     def ingest(self,**extra):
         return self.client.post('/api/ingest/',{**self.metrics,**extra},content_type='application/json',HTTP_AUTHORIZATION='Bearer test')
 
+    def test_devices_ingest_validation_and_history(self):
+        devices={'disk:sda':{'r':2,'w':1,'rb':4096,'wb':2048},'iface:eth0':{'rx':1024,'tx':512,'err':0}}
+        self.assertEqual(self.ingest(devices=devices).status_code,200)
+        self.host.refresh_from_db()
+        self.assertEqual(self.host.latest['devices'],devices)
+        self.assertEqual(Sample.objects.order_by('-pk').first().metrics['devices'],devices)
+        point=self.client.get(f'/api/hosts/{self.host.pk}/history/?period=1h').json()['points'][-1]
+        self.assertEqual(point['devices']['disk:sda']['rb']['avg'],4096)
+        self.assertEqual(point['devices']['iface:eth0']['err']['avg'],0)
+        # Old agents without the devices key keep working.
+        self.assertEqual(self.ingest().status_code,200)
+        for bad in ({'disk:sda':{'r':1,'w':1,'rb':1,'wb':1,'extra':2}},
+                    {'disk:../etc':{'r':1,'w':1,'rb':1,'wb':1}},
+                    {'iface:eth0':{'rx':1,'tx':1}},
+                    {'disk:sda':{'r':-1,'w':1,'rb':1,'wb':1}},
+                    {'disk:sda':'row'},
+                    'not-a-dict',
+                    {f'disk:d{i}':{'r':0,'w':0,'rb':0,'wb':0} for i in range(97)}):
+            self.assertEqual(self.ingest(devices=bad).status_code,400)
+        at_most={f'disk:d{i}':{'r':0,'w':0,'rb':0,'wb':0} for i in range(96)}
+        self.assertEqual(self.ingest(devices=at_most).status_code,200)
+
+    @patch.dict('os.environ',{'OSPULSE_RAW_HOURS':'24','OSPULSE_MINUTE_DAYS':'7','OSPULSE_ROLLUP_DAYS':'30'})
+    def test_devices_rollup_aggregation(self):
+        at=bucket_time(self.now-timedelta(days=2),300)
+        self.sample(at,{'cpu':1,'devices':{'disk:sda':{'r':10,'w':2,'rb':100,'wb':50},'iface:eth0':{'rx':5,'tx':6,'err':0}}})
+        self.sample(at+timedelta(seconds=10),{'cpu':1,'devices':{'disk:sda':{'r':20,'w':4,'rb':300,'wb':150}}})
+        self.assertEqual(compact_batch(self.now),2)
+        stats=Rollup.objects.get(seconds=300).stats
+        self.assertEqual(stats['devices']['disk:sda']['r'],{'sum':30,'count':2,'min':10,'max':20})
+        self.assertEqual(stats['devices']['iface:eth0']['err']['count'],1)
+        # Rollup retention bounds the storage; devices ride the same policy.
+        points=history(self.host,'30d',self.now)['points']
+        self.assertEqual(points[0]['devices']['disk:sda']['rb']['avg'],200)
+
     def test_extended_and_availability(self):
         self.assertEqual(self.ingest(inventory={'cpu_model':'CPU','ram_total':100},disks=[{'mount':'/','percent':0}],interfaces=[{'name':'eth0','rx':None,'up':True}]).status_code,200)
         self.assertEqual(self.ingest().status_code,200)

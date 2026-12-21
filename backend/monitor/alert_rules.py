@@ -22,6 +22,7 @@ SPECS = {
     'interface_tx': ('Исходящий трафик интерфейса', 'Мбит/с', 100, 80, 60, False, 'info', 'high'),
     'interface_errors_in': ('Ошибки приёма интерфейса (счётчик)', '', 100, 10, 30, False, 'warning', 'high'),
     'interface_errors_out': ('Ошибки передачи интерфейса (счётчик)', '', 100, 10, 30, False, 'warning', 'high'),
+    'interface_errors': ('Ошибки сетевого интерфейса (в секунду)', '', 1, 0, 60, False, 'warning', 'high'),
     'docker_stopped': ('Контейнер не запущен', '', 1, 0, 30, False, 'critical', 'high'),
     'docker_health': ('Docker Healthcheck unhealthy', '', 1, 0, 30, True, 'critical', 'high'),
     'docker_restarts': ('Перезапуски контейнера (счётчик)', '', 5, 0, 30, False, 'warning', 'high'),
@@ -123,6 +124,11 @@ def observations(host, now):
             yield 'interface_'+key,target,v*8/1e6 if number(v) else None,at
         for key in ('errors_in','errors_out'):
             yield 'interface_'+key,target,row.get(key),at
+    devices=m.get('devices')
+    if isinstance(devices,dict):
+        for key,row in devices.items():
+            if isinstance(key,str) and key.startswith('iface:') and isinstance(row,dict) and 'err' in row:
+                yield 'interface_errors',key,row.get('err'),at
     for module, data in m.get('modules',{}).items():
         status=data.get('status')
         if status in ('ok','error','unavailable'):

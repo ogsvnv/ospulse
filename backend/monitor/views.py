@@ -12,7 +12,7 @@ from .models import AgentCommand, Host,Sample,AvailabilityEvent
 from .logs import command_event_message, record_command_event
 from .history import history, PERIODS
 from .availability import observe_ingest
-from .extended import extended
+from .extended import extended, clean_devices
 from .versions import valid_agent_version
 def summary(h):
     return {'id':h.pk,'name':h.name,'ip_address':h.latest.get('ip_address'),'agent_version':h.agent_version,'command_protocol':h.command_protocol,'last_seen':h.last_seen,'status':'waiting' if not h.last_seen else ('online' if h.last_seen>timezone.now()-timedelta(seconds=30) else 'offline'),'online':bool(h.last_seen and h.last_seen>timezone.now()-timedelta(seconds=30)),'metrics':h.latest,'inventory':h.inventory}
@@ -106,6 +106,12 @@ def ingest(request):
         extra=extended(d)
     except ValueError:
         return Response({'error':'extended_metrics'},status=400)
+    try:
+        devices=clean_devices(d.get('devices'))
+    except ValueError:
+        return Response({'error':'devices'},status=400)
+    if devices:
+        metrics['devices']=devices
     client_ip=request.META.get('HTTP_X_REAL_IP') or request.META.get('REMOTE_ADDR', '')
     try:
         client_ip=str(ipaddress.ip_address(client_ip.strip()))
